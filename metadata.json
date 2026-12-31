@@ -1,0 +1,8 @@
+{
+  "name": "Deepx",
+  "description": "DeepX Jarvis Ultimate — Android AI voice companion, screen control assistant, local MCP bridge, and on-device LiteRT-LM intelligence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

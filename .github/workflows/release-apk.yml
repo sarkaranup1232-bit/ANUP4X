@@ -1,0 +1,88 @@
+name: Build & Publish Release APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - "**"
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    name: Purify Build & Package Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Setup Android SDK & Licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Restore Signing Keystore
+        run: |
+          chmod +x ./gradlew
+          if [ -f debug.keystore.base64 ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Run Unit Tests & Purify Build
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+
+      - name: Build Signed Release APK
+        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Prepare 1-Click Download APK
+        run: |
+          mkdir -p dist
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "ERROR: Release APK not found!"
+            exit 1
+          fi
+          cp "$APK_PATH" dist/Deepx-Jarvis-Release.apk
+          cp "$APK_PATH" dist/Deepx-Jarvis-v4.8.0-release.apk
+          ls -lh dist/
+
+      - name: Upload APK Artifact (1-Click Actions Download)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Deepx-Jarvis-Release-APK
+          path: dist/Deepx-Jarvis-Release.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish 1-Click GitHub Release Download
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest-release' }}
+          name: ${{ startsWith(github.ref, 'refs/tags/') && format('Deepx Jarvis {0}', github.ref_name) || 'Deepx Jarvis Latest Release APK' }}
+          body: |
+            Automated verified Android Release APK build.
+            - **1-Click Direct Download:** Click `Deepx-Jarvis-Release.apk` below to install directly on Android.
+            - Includes Release R8 optimization, unit-test verification, Default Assistant integration, and full Aura 3D UI.
+          files: |
+            dist/Deepx-Jarvis-Release.apk
+            dist/Deepx-Jarvis-v4.8.0-release.apk
+          draft: false
+          prerelease: false
+          make_latest: true
