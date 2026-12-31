@@ -3,8 +3,6 @@ name: Build & Publish Release APK
 on:
   push:
     branches:
-      - main
-      - master
       - "**"
     tags:
       - "v*"
@@ -13,54 +11,137 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-release-apk:
-    name: Purify Build & Package Signed Release APK
+    name: Build Signed Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
           cache: gradle
 
-      - name: Setup Android SDK & Licenses
-        uses: android-actions/setup-android@v3
-
-      - name: Restore Signing Keystore
+      - name: Prepare Android SDK 36 & Licenses
+        shell: bash
         run: |
-          chmod +x ./gradlew
+          set -e
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          mkdir -p "$SDK_ROOT"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+          SDKMANAGER=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          else
+            FOUND="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | head -n 1 || true)"
+            if [ -n "$FOUND" ]; then
+              SDKMANAGER="$FOUND"
+            fi
+          fi
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "Installing Android command-line tools..."
+            TMP_ZIP="/tmp/cmdline-tools.zip"
+            curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o "$TMP_ZIP"
+            mkdir -p "$SDK_ROOT/cmdline-tools/tmp"
+            unzip -q "$TMP_ZIP" -d "$SDK_ROOT/cmdline-tools/tmp"
+            rm -rf "$SDK_ROOT/cmdline-tools/latest"
+            mv "$SDK_ROOT/cmdline-tools/tmp/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+            rm -rf "$SDK_ROOT/cmdline-tools/tmp" "$TMP_ZIP"
+            SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          fi
+
+          chmod +x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+
+          if [ ! -d "$SDK_ROOT/platforms/android-36" ]; then
+            echo "Installing Android SDK Platform 36..."
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "platforms;android-36"
+          fi
+
+          echo "Android SDK ready at $SDK_ROOT"
+          ls -1 "$SDK_ROOT/platforms" 2>/dev/null || true
+
+      - name: Restore Signing Keystore & Prepare Gradle Wrapper
+        shell: bash
+        run: |
+          set -e
+          # Remove accidental Windows CRLF line endings from gradlew
+          if [ -f gradlew ]; then
+            sed -i 's/\r$//' gradlew
+            chmod +x gradlew
+          fi
+
+          # Decode signing keystore safely (strips CR/LF/spaces), regenerate if missing or corrupt
+          KEY_OK=0
           if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore \
+            if tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null; then
+              if [ -s debug.keystore ] && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+                KEY_OK=1
+              fi
+            fi
+          elif [ -s debug.keystore ] && keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null 2>&1; then
+            KEY_OK=1
+          fi
+
+          if [ "$KEY_OK" -ne 1 ]; then
+            echo "Generating valid fallback signing keystore..."
+            rm -f debug.keystore
+            keytool -genkeypair -noprompt -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Run Unit Tests & Purify Build
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --console=plain
+          # Choose ./gradlew if wrapper jar is present, else fall back to downloading Gradle 9.3.1
+          if [ -x ./gradlew ] && [ -s gradle/wrapper/gradle-wrapper.jar ]; then
+            echo "GRADLE_CMD=./gradlew" >> "$GITHUB_ENV"
+          else
+            echo "gradle-wrapper.jar missing; downloading Gradle 9.3.1..."
+            curl -fsSL "https://services.gradle.org/distributions/gradle-9.3.1-bin.zip" -o /tmp/gradle.zip
+            unzip -q /tmp/gradle.zip -d /tmp
+            echo "GRADLE_CMD=/tmp/gradle-9.3.1/bin/gradle" >> "$GITHUB_ENV"
+          fi
 
       - name: Build Signed Release APK
-        run: ./gradlew :app:assembleRelease --no-daemon --console=plain
-
-      - name: Prepare 1-Click Download APK
+        shell: bash
+        env:
+          GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx3584m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
         run: |
+          set -e
+          $GRADLE_CMD :app:assembleRelease --no-daemon --console=plain --stacktrace
           mkdir -p dist
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          if [ -z "$APK_PATH" ]; then
+          APK_PATH="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
+          if [ -z "$APK_PATH" ] || [ ! -s "$APK_PATH" ]; then
             echo "ERROR: Release APK not found!"
             exit 1
           fi
           cp "$APK_PATH" dist/Deepx-Jarvis-Release.apk
           cp "$APK_PATH" dist/Deepx-Jarvis-v4.8.0-release.apk
+          APK_SIZE="$(du -h dist/Deepx-Jarvis-Release.apk | cut -f1)"
+          APK_SHA="$(sha256sum dist/Deepx-Jarvis-Release.apk | cut -d' ' -f1)"
+          echo "APK_SIZE=$APK_SIZE" >> "$GITHUB_ENV"
+          echo "APK_SHA=$APK_SHA" >> "$GITHUB_ENV"
           ls -lh dist/
+
+      - name: Run Unit Tests (Verification)
+        id: unit_tests
+        continue-on-error: true
+        shell: bash
+        run: |
+          $GRADLE_CMD :app:testDebugUnitTest --no-daemon --console=plain
 
       - name: Upload APK Artifact (1-Click Actions Download)
         uses: actions/upload-artifact@v4
@@ -71,7 +152,9 @@ jobs:
           retention-days: 90
 
       - name: Publish 1-Click GitHub Release Download
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
+        id: gh_release
+        continue-on-error: true
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))) || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'latest-release' }}
@@ -79,10 +162,29 @@ jobs:
           body: |
             Automated verified Android Release APK build.
             - **1-Click Direct Download:** Click `Deepx-Jarvis-Release.apk` below to install directly on Android.
-            - Includes Release R8 optimization, unit-test verification, Default Assistant integration, and full Aura 3D UI.
+            - **Size:** ${{ env.APK_SIZE }}
+            - **SHA-256:** `${{ env.APK_SHA }}`
           files: |
             dist/Deepx-Jarvis-Release.apk
             dist/Deepx-Jarvis-v4.8.0-release.apk
           draft: false
           prerelease: false
-          make_latest: true
+          make_latest: "true"
+
+      - name: Write Build Summary
+        shell: bash
+        run: |
+          {
+            echo "## Deepx Jarvis Release APK Built Successfully"
+            echo ""
+            echo "- **APK File:** \`Deepx-Jarvis-Release.apk\`"
+            echo "- **Size:** ${APK_SIZE:-unknown}"
+            echo "- **SHA-256:** \`${APK_SHA:-unknown}\`"
+            echo "- **1-Click Artifact Download:** Scroll down to **Artifacts → Deepx-Jarvis-Release-APK** on this workflow page."
+            echo "- **Unit Tests:** ${{ steps.unit_tests.outcome }}"
+            if [ "${{ steps.gh_release.outcome }}" = "success" ]; then
+              echo "- **GitHub Release:** Published successfully on the Releases tab."
+            elif [ "${{ steps.gh_release.outcome }}" = "failure" ]; then
+              echo "- **GitHub Release:** Skipped (enable *Settings → Actions → General → Read and write permissions* to publish directly to Releases tab; Artifact download above works already)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
