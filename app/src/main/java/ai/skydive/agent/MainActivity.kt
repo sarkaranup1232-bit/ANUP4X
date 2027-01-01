@@ -434,9 +434,16 @@ class MainActivity : ComponentActivity() {
                     if (now.isDefault) {
                         android.widget.Toast.makeText(
                             this@MainActivity,
-                            "DeepX is now your default assistant",
+                            "Deepx is now your default assistant",
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
+                    } else {
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "Select Deepx under Digital assistant app settings",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                        DefaultAssistantManager.openAssistantSettings(this@MainActivity)
                     }
                 }
 
@@ -1004,6 +1011,10 @@ class MainActivity : ComponentActivity() {
                         onRequestAssistant = ::openAssistantSetup,
                         deviceAdminActive = permissions.deviceAdmin,
                         onRequestDeviceAdmin = ::openDeviceAdminSetup,
+                        usageAccessGranted = permissions.usageAccess,
+                        onRequestUsageAccess = {
+                            ai.skydive.agent.intelligence.UsageIntelligenceManager.openUsageAccessSettings(this@MainActivity)
+                        },
                         onContinue = {
                             AgentPrefs.setPermissionsCompletedOnce(applicationContext, true)
                             AgentPrefs.setSetupComplete(applicationContext, true)

@@ -115,10 +115,10 @@ object ParallelKnowledgeMatrix {
         """(?i)^(?:(?:ach+a+|ac+ha+|are+y?|arre+|suno+|sunno+|sun|listen|well|so+|ok(?:ay)?|hmm+|hm+|uh+|um+|oh+|toh?|ya+r+|bhai+|bro|dude|actually|basically|look|wait|hey|hi|hello|yo|matlab|dekho|dekh|sunie|suniye|अच्छा|अरे|सुनो|सुनिए|यार|भाई|तो|मतलब|हाँ|हां|देखो|हेलो|हाय|नमस्ते)[\s,.;:!।–-]+)+"""
     )
     private val TRAILING_FILLERS = Regex(
-        """(?i)(?:[\s,.;:!।–-]+(?:visually|visual(?: explanation|ly)?|in detail|detail(?:s)?|please|plz|yaar|bhai|bro|karo|kar do|samjhao|samjha do|batao|bata do|dikhao|explain(?: karo| kar do)?|ke baare me(?:in)?|kaun (?:hai|tha|the|hain)|kya hai|के बारे में|समझाओ|समझा दो|बताओ|बता दो|दिखाओ|विज़?ुअल(?:ली)?|विस्तार से|कौन (?:है|था|थे|हैं)|क्या है))+$"""
+        """(?i)(?:[\s,.;:!।–-]+(?:visually|visual(?: explanation|ly)?|in detail|detail(?:s)?|please|plz|yaar|bhai|bro|karo|kar do|samjhao|samjha do|batao|bata do|dikhao|explain(?: karo| kar do)?|in skydive style|skydive style|with photos?|with pictures?|on website|ke baare me(?:in)?|kaun (?:hai|tha|the|hain)|kya hai|के बारे में|समझाओ|समझा दो|बताओ|बता दो|दिखाओ|विज़?ुअल(?:ली)?|विस्तार से|कौन (?:है|था|थे|हैं)|क्या है|ওয়েবসাইট(?:ে)?\s*রিসার্চ\s*(?:করে|করো)?|তার\s*ছবি\s*সহকারে|ছবি\s*সহকারে|ছবি\s*সহ|ছবিসহ|(?:স্কাইড\s*ড্রাইভ|স্কাইড্রাইভ)(?:\s*এর\s*স্টাইলে)?|এর\s*স্টাইলে|স্টাইলে|সব(?:কিছু)?\s*দেখাও|সব\s*দেখাও|সম্পর্কে\s*বলো|সম্বন্ধে\s*বলো|রিসার্চ\s*(?:করে|করো)?|তার|দেখাও|বলো))+$"""
     )
     private val QUESTION_LEAD = Regex(
-        """(?i)^(?:could you |can you |would you |please |kindly )?(?:explain(?: to me)?(?: about)?|tell me(?: about| who is| who was| what is| what are)?|teach me(?: about)?|describe|show me(?: about)?|give me (?:a |an )?(?:visual )?(?:explanation|overview|summary|info)(?: of| about| on)?|who (?:is|was|are)|what (?:is|was|are)|biography of|history of|about)\s+"""
+        """(?i)^(?:could you |can you |would you |please |kindly )?(?:explain(?: to me)?(?: about)?|tell me(?: about| who is| who was| what is| what are)?|teach me(?: about)?|describe|show me(?: about)?|give me (?:a |an )?(?:visual )?(?:explanation|overview|summary|info)(?: of| about| on)?|research(?: on| about)?|who (?:is|was|are)|what (?:is|was|are)|biography of|history of|about)\s+"""
     )
 
     /**
@@ -732,7 +732,7 @@ object ParallelKnowledgeMatrix {
         fun addUnique(raw: String) {
             val trimmed = raw.trim()
             if (trimmed.length < 8) return
-            val sig = trimmed.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u0900-\\u097f]+"), " ").trim().take(72)
+            val sig = trimmed.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u0900-\\u097f\\u0980-\\u09ff]+"), " ").trim().take(72)
             if (sig.isNotEmpty() && seenKeys.add(sig)) mergedLines.add(trimmed)
         }
         primary.lines.forEach(::addUnique)
@@ -800,7 +800,11 @@ object ParallelKnowledgeMatrix {
         val cleanSubject = cleanVoiceSubject(request.subject)
         if (cleanSubject.length < 2) return null
         val cleanedReq = request.copy(subject = cleanSubject)
-        val lang = if (RichExplanationHub.containsDevanagari(cleanSubject) || cleanedReq.language == "hi") "hi" else "en"
+        val lang = when {
+            RichExplanationHub.containsBengali(cleanSubject) || cleanedReq.language == "bn" -> "bn"
+            RichExplanationHub.containsDevanagari(cleanSubject) || cleanedReq.language == "hi" -> "hi"
+            else -> "en"
+        }
 
         // <1 ms cache hit (works for "Acha, Ratan Tata" after "Ratan Tata" too!)
         if (!cleanedReq.current) {

@@ -49,7 +49,7 @@ object DefaultAssistantManager {
         val pkg = packageName.lowercase()
         val assistantHit = secureAssistant?.lowercase()?.contains(pkg) == true
         val visHit = voiceInteractionService?.lowercase()?.contains(pkg) == true
-        val isDefault = roleHeld || assistantHit
+        val isDefault = roleHeld || assistantHit || (visHit && secureAssistant.isNullOrBlank())
         val current = secureAssistant?.takeIf { it.isNotBlank() }
             ?: voiceInteractionService?.takeIf { it.isNotBlank() }
         return AssistantStatus(
@@ -94,11 +94,11 @@ object DefaultAssistantManager {
      */
     fun openAssistantSettings(context: Context) {
         val intent = Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val started = runCatching { context.startActivity(intent) }.isSuccess
         if (!started) {
             val fallback = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val fallbackOk = runCatching { context.startActivity(fallback) }.isSuccess
             if (!fallbackOk) {
                 runCatching {

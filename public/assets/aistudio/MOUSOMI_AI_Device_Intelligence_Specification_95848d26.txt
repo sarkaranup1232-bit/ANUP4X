@@ -1,0 +1,236 @@
+MOUSOMI AI — FULL ANDROID DEVICE INTELLIGENCE & VOICE ONBOARDING SPECIFICATION
+Version: 1.0
+Purpose: Existing app-এ নিরাপদ, বাস্তব Android integration যোগ করা। পুরোনো UI, API configuration, model routing, database এবং working features অক্ষত রাখতে হবে।
+
+============================================================
+1. মূল লক্ষ্য
+============================================================
+
+অ্যাপ প্রথমবার চালু হলে ব্যবহারকারীকে পরিষ্কারভাবে জানাবে কোন কোন Android permission বা special access কেন দরকার। ব্যবহারকারী নিজে প্রতিটি অনুমতি দিলে তবেই সংশ্লিষ্ট ফিচার চালু হবে। সব অনুমতি একসঙ্গে জোর করে নেওয়া, নিজে থেকে Settings পরিবর্তন, বা অনুমতি ছাড়া তথ্য সংগ্রহ করা যাবে না।
+
+প্রয়োজনীয় অনুমতি সম্পন্ন হওয়ার পর অ্যাপ একটি বাস্তব Device Verification & Welcome Check চালাবে। যাচাই শেষে ব্যবহারকারীকে Female AI Aura / Assistant Home Page-এ নিয়ে যাবে। সেখানে নির্বাচিত বাংলা বা ইংরেজি কণ্ঠে সংক্ষিপ্ত, স্বাভাবিক পরিচিতি এবং ফোনের অনুমোদিত তথ্যের সারাংশ পড়ে শোনাবে।
+
+উদাহরণ:
+“স্বাগতম। আপনার ফোনের প্রাথমিক যাচাই সম্পন্ন হয়েছে। আপনার ডিভাইসে দৃশ্যমান অ্যাপের তালিকা, ব্যবহার-সংক্রান্ত পরিসংখ্যান এবং অনুমোদিত ফাইলের সারাংশ প্রস্তুত। বিস্তারিত দেখতে বা শুনতে বলুন।”
+
+প্রতিটি বক্তব্য অবশ্যই প্রকৃত ডেটা থেকে তৈরি হবে। কোনো সংখ্যা, অ্যাপের নাম, ফাইলের সংখ্যা বা ব্যবহার-সময় অনুমান করে বলা যাবে না।
+
+============================================================
+2. Permission & Access Manager
+============================================================
+
+একটি পৃথক Permission Dashboard তৈরি করতে হবে। প্রতিটি আইটেমে থাকবে:
+- Permission/Access-এর নাম
+- কেন প্রয়োজন তার সহজ ব্যাখ্যা
+- Current Status: Granted / Not Granted / Restricted / Not Available
+- Android Settings বা Runtime Permission Dialog খোলার বোতাম
+- সংশ্লিষ্ট ফিচার কোনটি চালু হবে
+- পরে অনুমতি প্রত্যাহার করলে কী সীমাবদ্ধতা হবে
+
+সম্ভাব্য permission/access:
+A. INTERNET — Web Research ও API যোগাযোগ।
+B. RECORD_AUDIO — ব্যবহারকারী Voice Input চালু করলে মাইক্রোফোন।
+C. CAMERA — ব্যবহারকারী ছবি তুলতে বা স্ক্যান করতে চাইলে।
+D. POST_NOTIFICATIONS — Android 13+ এ notification দেখানোর জন্য।
+E. READ_MEDIA_IMAGES / READ_MEDIA_VIDEO / READ_MEDIA_AUDIO — Android version অনুযায়ী প্রয়োজনীয় মিডিয়া অ্যাক্সেস।
+F. Android 12 এবং তার আগের সংস্করণে প্রয়োজন অনুযায়ী legacy media/file access; Android 13+ এ পুরোনো storage permission অন্ধভাবে ব্যবহার করা যাবে না।
+G. ACCESS_NETWORK_STATE — Network status পরীক্ষা।
+H. FOREGROUND_SERVICE এবং প্রয়োজন অনুযায়ী service type — অনুমোদিত foreground কাজের জন্য।
+I. Accessibility Service — স্ক্রিনের UI বোঝা বা ব্যবহারকারী অনুমোদিত accessibility action-এর জন্য; ব্যবহারকারীকে Android Accessibility Settings থেকে নিজে চালু করতে হবে।
+J. Usage Access (PACKAGE_USAGE_STATS) — ব্যবহারকারীর App Usage summary দেখার জন্য; এটি সাধারণ runtime permission নয়, Settings-এর Usage Access পেজ থেকে ব্যবহারকারীকে চালু করতে হবে।
+K. Notification Listener — notification পড়ার ফিচার থাকলে আলাদা Settings access; কেবল ব্যবহারকারীর স্পষ্ট সম্মতিতে।
+L. Contacts, Calendar, Location, Bluetooth/Nearby Devices — কেবল বাস্তব ফিচার প্রয়োজন হলে। অপ্রয়োজনীয় হলে চাইবে না।
+
+গুরুত্বপূর্ণ Android সীমাবদ্ধতা:
+- Android-এ “সব permission” নামে কোনো একক অনুমতি নেই।
+- অ্যাপ নিজে থেকে permission grant করতে পারে না।
+- Accessibility, Usage Access এবং Notification Access-এর মতো special access ব্যবহারকারীকে Settings থেকে চালু করতে হয়।
+- Android package visibility সীমাবদ্ধতার কারণে সব installed app-এর সম্পূর্ণ তালিকা সব অ্যাপ সবসময় পাবে না। Android-এর package visibility নিয়ম মেনে প্রয়োজনীয় package query/visibility ব্যবহার করতে হবে; অপ্রয়োজনীয়ভাবে QUERY_ALL_PACKAGES চাইবে না।
+- Scoped Storage-এর কারণে ফোনের সব private app data বা সব folder-এর সম্পূর্ণ ফাইল তালিকা পাওয়া যায় না।
+- Android-এর অনুমোদিত API ছাড়া অন্য অ্যাপের ব্যক্তিগত ব্যবহার, message, screen বা internal data পড়া যাবে না।
+
+============================================================
+3. First Launch & Verification Flow
+============================================================
+
+ধাপ 1: Welcome Screen
+- অ্যাপ কী কী তথ্য দেখতে চায় তার সংক্ষিপ্ত তালিকা।
+- প্রতিটি access কেন প্রয়োজন তা আগে ব্যাখ্যা।
+- “Continue” এবং “Not now” অপশন।
+- কোনো permission না দিলে অ্যাপ crash করবে না; সংশ্লিষ্ট feature unavailable দেখাবে।
+
+ধাপ 2: Permission Setup
+- একবারে একটি permission বা access ব্যাখ্যা।
+- Android-এর অফিসিয়াল permission dialog/Settings screen ব্যবহার।
+- প্রতিটি ধাপের পর status পুনরায় পরীক্ষা।
+- Denied হলে বারবার বিরক্ত করা যাবে না।
+- “Open Settings” ও “Skip this feature” অপশন।
+
+ধাপ 3: Device Verification
+- Android version, device model (OS অনুমতি ও API অনুযায়ী), app version এবং app health পরীক্ষা।
+- Permission status পরীক্ষা।
+- Network availability এবং API reachability পরীক্ষা।
+- Voice engine ও Text-to-Speech availability পরীক্ষা।
+- Accessibility/Usage Access enabled কি না পরীক্ষা।
+- Storage/media access-এর সীমা যাচাই।
+- ফলাফল timestamp-সহ local activity log-এ রাখা।
+- কোনো check ব্যর্থ হলে সঠিক কারণ দেখানো; সবকিছু “Verified” বলে দেখানো যাবে না।
+
+ধাপ 4: Data Scan
+- Installed/visible app inventory Android package visibility নিয়ম মেনে সংগ্রহ।
+- Usage Access থাকলে UsageStatsManager দিয়ে অনুমোদিত app usage summary।
+- ব্যবহারকারীর অনুমোদিত media/document locations বা MediaStore/Storage Access Framework দিয়ে file inventory।
+- Scan progress ও scanned scope দেখানো।
+- User চাইলে scan cancel করতে পারবেন।
+
+ধাপ 5: Female AI Aura Home Page
+- Verification শেষে Female AI Aura Assistant Page খুলবে।
+- প্রথমে সংক্ষিপ্ত welcome speech।
+- এরপর “আপনার ফোনের সারাংশ শুনতে চান?” বলে সম্মতি চাইবে।
+- ব্যবহারকারী সম্মতি দিলে app count, usage summary, file summary এবং access status পড়ে শোনাবে।
+- User চাইলে “Skip”, “Pause”, “Stop”, “Repeat” এবং “Details” voice/button control থাকবে।
+
+============================================================
+4. App Inventory & Usage Intelligence
+============================================================
+
+App Inventory:
+- Android PackageManager ও permitted package visibility দিয়ে দৃশ্যমান/অনুমোদিত app list।
+- App label, package name (advanced details-এ), system app/user app category যেখানে নির্ভরযোগ্যভাবে চেনা যায়।
+- মোট দৃশ্যমান অ্যাপের সংখ্যা।
+- System apps এবং user-installed apps আলাদা দেখানো, যদি নির্ভরযোগ্যভাবে শ্রেণিবিন্যাস করা যায়।
+- App icon দেখানো।
+- Last scanned time।
+- তালিকা অসম্পূর্ণ হলে “দৃশ্যমান অ্যাপের তালিকা” বলা; “ফোনের সব অ্যাপ” বলে দাবি করা যাবে না।
+
+Usage Summary:
+- Usage Access না থাকলে usage statistics দেখানো যাবে না; permission status ও চালু করার নির্দেশ দেখাতে হবে।
+- UsageStatsManager থেকে পাওয়া তথ্য অনুযায়ী নির্বাচিত সময়সীমায় foreground usage duration ও last time used দেখানো।
+- Top 5 বা Top 10 most-used apps, সময়সীমা উল্লেখ করে।
+- Daily/weekly summary; OS/API-তে পাওয়া তথ্যের সীমা জানাতে হবে।
+- Usage data-কে ব্যক্তিগত ও সংবেদনশীল হিসেবে বিবেচনা করতে হবে।
+- ব্যবহারকারীকে usage summary hide/delete/reset করার control দিতে হবে।
+- Usage data কোনো server-এ পাঠানো হবে না, যদি না আলাদা করে স্পষ্ট consent নেওয়া হয়।
+
+Voice narration example:
+“গত সাত দিনের উপলব্ধ Usage Access তথ্য অনুযায়ী সবচেয়ে বেশি ব্যবহৃত অ্যাপগুলোর তালিকা প্রস্তুত। প্রথমে [App Name], আনুমানিক [সময়] ব্যবহার হয়েছে। এরপর [App Name]। এই তথ্য Android-এর Usage Statistics থেকে নেওয়া।”
+
+“আনুমানিক” কেবল OS data-র সীমা থাকলে ব্যবহার করতে হবে। সঠিক সময় থাকলে সেটিই বলতে হবে। ডেটা না থাকলে বানিয়ে বলা যাবে না।
+
+============================================================
+5. File & Storage Intelligence
+============================================================
+
+- MediaStore ও Storage Access Framework ব্যবহার।
+- User-selected folder-এ document/file inventory।
+- Images, Videos, Audio, Documents আলাদা category।
+- অনুমোদিত scope-এ file count, file name, size এবং modified date।
+- Duplicate detection কেবল অনুমোদিত file metadata বা checksum ব্যবহার করে।
+- Cloud Drive-এ upload-এর আগে user confirmation।
+- File preview এবং source location দেখানো।
+- Private app directories, অন্য অ্যাপের internal data বা অনুমতি-বহির্ভূত ফাইল পড়ার চেষ্টা নয়।
+- “ফোনে মোট ফাইল” দাবি না করে “অনুমোদিত/স্ক্যান করা জায়গায় পাওয়া ফাইল” বলা।
+- Large scan background-এ চালালে Android-সম্মত WorkManager/foreground task ব্যবহার; অপ্রয়োজনীয় persistent background service নয়।
+
+Voice narration example:
+“আপনার অনুমোদিত মিডিয়া ও নির্বাচিত ফোল্ডার স্ক্যান করে [সংখ্যা]টি ছবি, [সংখ্যা]টি ভিডিও এবং [সংখ্যা]টি ডকুমেন্ট পাওয়া গেছে। এই সংখ্যা শুধু স্ক্যান করা জায়গাগুলোর জন্য প্রযোজ্য।”
+
+============================================================
+6. Female AI Aura & Voice Experience
+============================================================
+
+- Existing app-এর Female AI Aura Page-এ transition।
+- Character-এর animation smooth, lightweight ও battery-aware।
+- Idle, Listening, Processing, Speaking, Error এবং Offline state-এর আলাদা animation।
+- Hair/particle movement decorative হবে; অতিরিক্ত GPU load নয়।
+- Mic সক্রিয় থাকলে স্পষ্ট visual indicator।
+- ব্যবহারকারীর স্পষ্ট action ছাড়া microphone secretly চালু থাকবে না।
+- Voice selection settings-এ থাকবে।
+- Android TextToSpeech primary; configured external voice provider থাকলে secure API integration।
+- Bengali, Banglish এবং English language handling।
+- TTS feedback loop ঠেকাতে নিজের spoken output-কে voice input হিসেবে পুনরায় process না করা।
+- Pause/Stop/Repeat/Change voice controls।
+- Network না থাকলে offline TTS available থাকলে ব্যবহার; না থাকলে স্পষ্ট status।
+
+============================================================
+7. Web Research, Images & Cloud Drive
+============================================================
+
+- User query বুঝে প্রয়োজন হলে web research।
+- Source title, domain, link, retrieved time এবং summary।
+- একাধিক source থাকলে তথ্য cross-check।
+- Images-এর ক্ষেত্রে source URL, creator/licence information পাওয়া গেলে তা সংরক্ষণ।
+- Copyright বা access restriction এড়িয়ে scraping নয়।
+- User-এর অনুমোদন ছাড়া cloud upload নয়।
+- Cloud Drive-এ category, search, sort, preview, sync status ও delete control।
+- Offline cache ও cloud copy আলাদা চিহ্নিত।
+- API key secure storage-এ; logs বা UI-তে key প্রকাশ নয়।
+
+============================================================
+8. Fast Response Architecture
+============================================================
+
+Recommended modules:
+- PermissionManager
+- DeviceVerificationManager
+- AppInventoryManager
+- UsageIntelligenceManager
+- FileInventoryManager
+- VoiceManager
+- TTSManager
+- AuraStateController
+- WebResearchManager
+- CloudDriveManager
+- NetworkMonitor
+- PrivacyController
+- ActivityLogManager
+
+Response pipeline:
+User Input → Intent Detection → Permission Check → Task Router → Relevant Engine → Result Validation → Text/Voice Output.
+
+Performance:
+- সাধারণ প্রশ্নে অপ্রয়োজনীয় research নয়।
+- Streaming response।
+- Cache only safe, non-sensitive results।
+- Coroutine-based background work।
+- UI thread-এ scan বা network call নয়।
+- Retry with bounded backoff।
+- Network/API failure হলে readable error ও retry action।
+- Battery/network-aware scheduling।
+- User-initiated cancellation।
+
+============================================================
+9. Privacy, Security & User Control
+============================================================
+
+- Permission least-privilege principle।
+- Usage history, files, contacts, notifications sensitive data।
+- Data minimization।
+- Local-first processing যেখানে সম্ভব।
+- Cloud sync-এর আগে clear consent।
+- Encryption in transit; sensitive local data secure storage।
+- User can view, pause, clear and delete collected summaries.
+- No hidden monitoring, no covert recording, no stealth upload।
+- No bypass of Android permission or package visibility restrictions।
+- App must not claim a scan is complete when it is partial.
+- Every result shows source, scope and last updated time where useful.
+
+============================================================
+10. Acceptance Tests
+============================================================
+
+1. Fresh install-এ app permission ছাড়া crash করবে না।
+2. User permission deny করলে app graceful fallback দেখাবে।
+3. Usage Access ছাড়া most-used apps বলা হবে না।
+4. Usage Access দিলে real UsageStats data দেখাবে।
+5. App inventory scope clearly labelled হবে।
+6. File count scan scope অনুযায়ী হবে।
+7. Female AI page-এ যাওয়ার আগে verification status দেখাবে।
+8. Welcome speech user control-এ চলবে; user চাইলে বন্ধ করতে পারবেন।
+9. Fake app count, fake file count বা mock usage data থাকবে না।
+10. Network unavailable হলে offline/limited status দেখাবে।
+11. Permission revoke করলে পরেরবার status update হবে।
+12. Existing UI, API keys, model router, database, cloud drive ও working features অক্ষত থাকবে।
+13. Tests, build logs এবং runtime errors যাচাই না করে feature “complete” বলা যাবে না।
+
+END OF SPECIFICATION

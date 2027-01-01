@@ -1392,12 +1392,8 @@ object SmartLocalBrain {
         if (mapsMatch != null) {
             val dest = listOf(1, 2, 3).firstNotNullOfOrNull { mapsMatch.groupValues.getOrNull(it)?.takeIf(String::isNotBlank) }?.trim()
             if (!dest.isNullOrBlank()) {
-                val enc = URLEncoder.encode(dest, StandardCharsets.UTF_8.name())
-                val ok = runCatching {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$enc")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    true
-                }.getOrDefault(false)
-                return ReflexResult(true, if (ok) "Opening Maps for $dest." else "Couldn't open Maps.", "maps_search($dest)")
+                val ok = ai.skydive.agent.capabilities.InstantIntentRouter.openMapsNavigation(context, dest)
+                return ReflexResult(true, if (ok) "Starting Maps navigation to $dest." else "Couldn't open Maps.", "maps_navigate($dest)")
             }
         }
         val playMatch = Regex("""^(?:search\s+(.+?)\s+on\s+(?:play\s*store|google\s*play))$""", RegexOption.IGNORE_CASE)

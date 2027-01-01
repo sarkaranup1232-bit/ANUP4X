@@ -54,10 +54,17 @@ internal object GeminiModelDiscovery {
     private data class Entry(val catalog:Catalog, val expires:Long)
     private val cache = LinkedHashMap<String,Entry>()
     private val working = LinkedHashMap<String,String>()
+    private val workingLive = LinkedHashMap<String,String>()
     internal fun groundedSuccess(key:String,id:String) {
         synchronized(working) {
             if(working.size>=8) working.remove(working.keys.first())
             working[fingerprint(key.trim())]=id
+        }
+    }
+    internal fun liveSuccess(key:String,id:String) {
+        synchronized(workingLive) {
+            if(workingLive.size>=8) workingLive.remove(workingLive.keys.first())
+            workingLive[fingerprint(key.trim())]=id
         }
     }
     fun groundedModels(key:String):List<String> {
@@ -119,7 +126,10 @@ internal object GeminiModelDiscovery {
         log("Gemini model discovery failed ("+e.javaClass.simpleName+")")
         null
     }
-    fun liveModels(key:String) = catalog(key).live
+    fun liveModels(key:String):List<String> {
+        val known = synchronized(workingLive) { workingLive[fingerprint(key.trim())] }
+        return catalog(key).live.sortedByDescending { it==known }
+    }
     fun transcribeLiveModels(key:String) = available(key)?.live.orEmpty().filter { "transcribe" in it }
     fun extendedThinkingLiveModels(key:String) = available(key)?.live.orEmpty().filter { "extended-thinking" in it }
     fun searchModels(key:String) = available(key)?.search.orEmpty().take(4)

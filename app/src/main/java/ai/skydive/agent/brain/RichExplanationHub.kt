@@ -152,7 +152,8 @@ object RichExplanationHub {
         Regex("""^(?:tell\s+me\s+(?:everything\s+)?about|explain(?:\s+to\s+me|\s+me)?(?:\s+about)?|show\s+me(?:\s+about)?|history\s+of|biography\s+of|guide\s+to|teach\s+me\s+about|describe)\s+(.+?)[.?!।]*$""", RegexOption.IGNORE_CASE),
         Regex("""^(?:how\s+many\s+.+?\s+(?:in|does|do|has|have)\s+(?:a\s+|an\s+|the\s+)?)(.+?)[.?!।]*$""", RegexOption.IGNORE_CASE),
         Regex("""^(?:what\s+is|what\s+are|what\s+was)\s+(?:a\s+|an\s+|the\s+)?(.+?)[.?!।]*$""", RegexOption.IGNORE_CASE),
-        Regex("""^(.+?)\s+(?:के\s+बारे\s+में\s+बताओ|कौन\s+है|कौन\s+थे|क्या\s+है|समझाओ|कितने\s+होते\s+हैं)[.?!।]*$""")
+        Regex("""^(.+?)\s+(?:के\s+बारे\s+में\s+बताओ|कौन\s+है|कौन\s+थे|क्या\s+है|समझाओ|कितने\s+होते\s+हैं)[.?!।]*$"""),
+        Regex("""^(.+?)\s+(?:সম্পর্কে\s+বলো|সম্পর্কে\s+জানাও|সম্বন্ধে\s+বলো|কি|কী|কে|কে\s+ছিলেন|ব্যাখ্যা\s+করো|নিয়ে\s+রিসার্চ\s+করো)[.?!।]*$""")
     )
 
     private val SKIP_TOPIC_TOKENS = setOf(
@@ -214,9 +215,9 @@ object RichExplanationHub {
         }
         if (candidate.isNullOrBlank()) return null
 
-        // Strip trailing filler phrases ("in detail", "with images", "practical", "विस्तार से")
+        // Strip trailing filler phrases ("in detail", "with images", "practical", "विस्तार से", Bengali research/photo fillers)
         val cleaned = candidate
-            .replace(Regex("""\s+(?:in\s+detail|with\s+(?:practical\s+)?(?:images|photos|examples|pictures)|step\s+by\s+step|simply|like\s+a\s+human|for\s+beginners|विस्तार\s+से|फोटो\s+के\s+साथ).*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(?:in\s+detail|with\s+(?:practical\s+)?(?:images|photos|examples|pictures)|step\s+by\s+step|simply|like\s+a\s+human|for\s+beginners|in\s+skydive\s+style|विस्तार\s+से|फोटो\s+के\s+साथ|ওয়েবসাইটে\s+রিসার্চ\s+করে|তার\s+ছবি\s+সহকারে|ছবি\s+সহকারে|ছবি\s+সহ|স্কাইড\s+ড্রাইভ.*|বিস্তারিত).*$""", RegexOption.IGNORE_CASE), "")
             .trim()
             .trimEnd('.', '?', '!', '।', ',', ';')
         return cleaned.takeIf { it.length >= 2 }
@@ -224,6 +225,9 @@ object RichExplanationHub {
 
     fun containsDevanagari(text: String): Boolean =
         text.any { it in '\u0900'..'\u097F' }
+
+    fun containsBengali(text: String): Boolean =
+        text.any { it in '\u0980'..'\u09FF' }
 
     /**
      * Fetches a verified encyclopedic summary + up to 4 real practical photos from Wikipedia.
@@ -252,7 +256,11 @@ object RichExplanationHub {
             rawTopic
         }
         // Always match Wikipedia language strictly to the QUERY script (never pull Hindi/Urdu for English queries!)
-        val lang = if (containsDevanagari(topic) || (preferHindi && containsDevanagari(rawQuery))) "hi" else "en"
+        val lang = when {
+            containsBengali(topic) || containsBengali(rawQuery) -> "bn"
+            containsDevanagari(topic) || (preferHindi && containsDevanagari(rawQuery)) -> "hi"
+            else -> "en"
+        }
         val (activeLang, finalTitle) = resolveBestLangAndTitle(topic, lang) ?: return null
 
         val encodedTitle = URLEncoder.encode(finalTitle.replace(' ', '_'), StandardCharsets.UTF_8.name())
@@ -542,8 +550,8 @@ object RichExplanationHub {
      */
     internal fun isTitleRelevantToTopic(queryTopic: String, candidateTitle: String): Boolean {
         val cleanedQuery = ParallelKnowledgeMatrix.cleanVoiceSubject(queryTopic)
-        val qNorm = cleanedQuery.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u0900-\\u097f\\s]"), " ").trim()
-        val tNorm = candidateTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u0900-\\u097f\\s]"), " ").trim()
+        val qNorm = cleanedQuery.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u0900-\\u097f\\u0980-\\u09ff\\s]"), " ").trim()
+        val tNorm = candidateTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\u0900-\\u097f\\u0980-\\u09ff\\s]"), " ").trim()
         if (qNorm.isEmpty() || tNorm.isEmpty()) return false
         if (tNorm == qNorm || tNorm.contains(qNorm) || qNorm.contains(tNorm)) return true
 
@@ -581,6 +589,28 @@ object RichExplanationHub {
      */
     fun loadBitmap(url: String, maxDimPx: Int = 720): Bitmap? {
         bitmapCache.get(url)?.let { return it }
+        // Support verified base64 data URIs (e.g. website OG images & Commons thumbnails from SourceIllustration)
+        if (url.startsWith("data:image/jpeg;base64,", ignoreCase = true) ||
+            url.startsWith("data:image/png;base64,", ignoreCase = true) ||
+            url.startsWith("data:image/webp;base64,", ignoreCase = true)
+        ) {
+            return runCatching {
+                val encoded = url.substringAfter(',', "")
+                if (encoded.length < 32) return null
+                val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+                if (bytes.size <= 32) return null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDimPx) {
+                    sample *= 2
+                }
+                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+                if (bmp != null) bitmapCache.put(url, bmp)
+                bmp
+            }.getOrNull()
+        }
         // Support local image files generated by AntiGem or captured by Camera
         if (url.startsWith("file://") || url.startsWith("/")) {
             val path = url.removePrefix("file://")

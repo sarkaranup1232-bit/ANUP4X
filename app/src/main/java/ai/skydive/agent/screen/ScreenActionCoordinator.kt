@@ -156,7 +156,7 @@ object ScreenActionCoordinator {
         val retryableKind = kind in setOf(ScreenTargetResolver.TargetKind.BUTTON, ScreenTargetResolver.TargetKind.NAVIGATION_TAB, ScreenTargetResolver.TargetKind.CATEGORY_FOLDER) &&
             !activeTarget.actionElement.checkable && !activeTarget.actionElement.editable
         if (executed && retryableKind && Looper.myLooper() != Looper.getMainLooper()) {
-            val afterCheck = waitForVerification(service, before, activeTarget.actionElement, verifyPostcondition, 155L)
+            val afterCheck = waitForVerification(service, before, activeTarget.actionElement, verifyPostcondition, 120L)
             if (afterCheck.verified) {
                 PointerController.confirmPressRipple(tapPoint.first, tapPoint.second, targetBounds, label, SkydiveAccessibilityService.isCursorOverlayAttached)
                 log.record(ActionPhase.SUCCESS, before.packageName, before.windowId, label, activeTarget.score, levelUsed, reason = afterCheck.evidence)
@@ -186,7 +186,7 @@ object ScreenActionCoordinator {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             return ActionOutcome(true, levelUsed.name, "Tapped $label", SkydiveAccessibilityService.currentEpoch())
         }
-        val verification = waitForVerification(service, before, activeTarget.actionElement, verifyPostcondition, 420L)
+        val verification = waitForVerification(service, before, activeTarget.actionElement, verifyPostcondition, 280L)
         return if (verification.verified) {
             log.record(ActionPhase.SUCCESS, before.packageName, before.windowId, label, activeTarget.score, levelUsed, reason = verification.evidence)
             ActionOutcome(true, levelUsed.name, "Tapped $label", SkydiveAccessibilityService.currentEpoch())
@@ -207,7 +207,7 @@ object ScreenActionCoordinator {
         var last = ActionVerifier.VerificationResult(ActionPhase.VERIFYING, false, "timeout")
         while (SystemClock.elapsedRealtime() < deadline && !Thread.currentThread().isInterrupted) {
             val left = deadline - SystemClock.elapsedRealtime()
-            service.waitForWindowChange(minOf(42L, left).coerceAtLeast(16L))
+            service.waitForWindowChange(minOf(25L, left).coerceAtLeast(12L))
             val after = AccessibilityTreeReader.readSnapshot(service) ?: continue
             last = custom?.invoke(before, after, target) ?: ActionVerifier.verifyGenericClick(before, after, target)
             if (last.verified || last.phase == ActionPhase.FAILED) return last

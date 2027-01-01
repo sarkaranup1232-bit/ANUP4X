@@ -177,6 +177,13 @@ object McpState {
         _inPipMode.value = active
     }
 
+    private val _assistantSheetVisible = MutableStateFlow(false)
+    val assistantSheetVisible: StateFlow<Boolean> = _assistantSheetVisible.asStateFlow()
+
+    fun setAssistantSheetVisible(visible: Boolean) {
+        _assistantSheetVisible.value = visible
+    }
+
     private val _accessibilityConnected = MutableStateFlow(false)
     val accessibilityConnected: StateFlow<Boolean> = _accessibilityConnected.asStateFlow()
 

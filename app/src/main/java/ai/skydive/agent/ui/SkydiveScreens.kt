@@ -62,6 +62,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assistant
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Check
@@ -803,15 +804,19 @@ fun PermissionsScreen(
     onRequestAssistant: () -> Unit = {},
     deviceAdminActive: Boolean = false,
     onRequestDeviceAdmin: () -> Unit = {},
+    usageAccessGranted: Boolean = false,
+    onRequestUsageAccess: () -> Unit = {},
     onContinue: () -> Unit,
     onSkip: () -> Unit = onContinue
 ) {
     var showRestrictedGuide by remember { mutableStateOf(false) }
     val screenControlBuild = ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL
     val app = LocalContext.current.applicationContext
-    LaunchedEffect(app) {
+    var verifyReport by remember { mutableStateOf<ai.skydive.agent.intelligence.DeviceVerificationReport?>(null) }
+    LaunchedEffect(app, permissions, assistantDefault, usageAccessGranted) {
         val character = withContext(Dispatchers.IO) { AgentPrefs.getJarvisCharacter(app) }
         JarvisRobotView.warmCharacter(app, character)
+        verifyReport = ai.skydive.agent.intelligence.DeviceVerificationManager.runVerification(app)
     }
     val requiredCount = if (screenControlBuild) 3 else 1
     val readyCount = requiredCount - permissions.missingCoreLabels.size
@@ -1031,10 +1036,55 @@ fun PermissionsScreen(
             PermissionCard(
                 icon = Icons.Rounded.AdminPanelSettings,
                 title = "Device Admin (System Control)",
-                description = "Authorize DeepX system lock & persistent background wake security",
+                description = "Authorize Deepx system lock & persistent background wake security",
                 granted = deviceAdminActive,
                 onClick = onRequestDeviceAdmin
             )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.BarChart,
+                title = "Usage Access (Optional)",
+                description = "Read real most-used apps & screen time locally — never uploaded",
+                granted = usageAccessGranted,
+                onClick = onRequestUsageAccess
+            )
+            verifyReport?.let { report ->
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (report.fullyVerified) SoftGreen.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = if (report.fullyVerified) {
+                                "Device Check: All ${report.totalCount} checks passed"
+                            } else {
+                                "Device Check: ${report.passCount}/${report.totalCount} ready (partial)"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (report.fullyVerified) SoftGreen else MaterialTheme.colorScheme.onSurface
+                        )
+                        val pending = report.items.filter { it.status != ai.skydive.agent.intelligence.VerificationStatus.PASS }
+                        if (pending.isNotEmpty()) {
+                            Text(
+                                text = pending.take(3).joinToString(" · ") { "${it.title}: ${it.status.label}" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
 
             Spacer(modifier = Modifier.height(14.dp))
         }

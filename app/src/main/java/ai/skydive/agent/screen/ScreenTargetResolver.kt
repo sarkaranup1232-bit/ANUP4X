@@ -13,7 +13,7 @@ import java.util.Locale
  */
 object ScreenTargetResolver {
 
-    const val MIN_CONFIDENCE_SCORE = 72
+    const val MIN_CONFIDENCE_SCORE = 74
     const val MIN_SEPARATION_MARGIN = 6
 
     sealed class Resolution {
@@ -72,16 +72,24 @@ object ScreenTargetResolver {
         setOf("apps", "app", "ऐप्स"),
         setOf("all files", "internal storage"),
         setOf("sd card", "sdcard"),
-        setOf("reels", "reel", "clips", "clips_tab", "reels_tab", "shorts", "रील", "रील्स", "शॉर्ट्स"),
-        setOf("messages", "message", "inbox", "direct", "direct messages", "dm", "chats", "chat", "मैसेज", "मेसेज", "संदेश", "चैट"),
-        setOf("settings", "setting", "सेटिंग", "सेटिंग्स"),
-        setOf("profile", "my profile", "your profile", "प्रोफाइल", "प्रोफ़ाइल"),
-        setOf("search", "explore", "find", "सर्च", "खोजें", "खोज"),
-        setOf("home", "feed", "होम"),
+        setOf("reels", "reel", "clips", "clips_tab", "reels_tab", "shorts", "रील", "रील्स", "शॉर्ट्स", "রিল", "রিলস", "শর্টস"),
+        setOf("messages", "message", "inbox", "direct", "direct messages", "dm", "chats", "chat", "मैसेज", "मेसेज", "संदेश", "चैट", "মেসেজ", "চ্যাট", "ইনবক্স"),
+        setOf("settings", "setting", "सेटिंग", "सेटिंग्स", "সেটিং", "সেটিংস"),
+        setOf("profile", "my profile", "your profile", "प्रोफाइल", "प्रोफ़ाइल", "প্রোফাইল"),
+        setOf("search", "explore", "find", "सर्च", "खोजें", "खोज", "সার্চ", "খুঁজুন"),
+        setOf("home", "feed", "होम", "হোম"),
+        setOf("send", "সেন্ড", "পাঠান", "পাঠাও", "भेजें", "भेजो"),
+        setOf("call", "dial", "কল", "ডায়াল", "কॉल", "डायल"),
+        setOf("directions", "navigate", "navigation", "start", "ডিরেকশন", "নেভিগেশন", "রাস্তা"),
+        setOf("like", "লাইক", "পছন্দ"),
+        setOf("follow", "ফলো"),
+        setOf("subscribe", "সাবস্ক্রাইব"),
+        setOf("comment", "comments", "কমেন্ট"),
+        setOf("share", "শেয়ার"),
         setOf("about", "अबाउट"),
-        setOf("paste", "पेस्ट"),
+        setOf("paste", "पेस्ट", "পেস্ট"),
         setOf("0", "zero", "ज़ीरो", "जीरो", "शून्य", "०"),
-        setOf("ok", "okay", "got it", "ठीक है", "ओके")
+        setOf("ok", "okay", "got it", "ठीक है", "ओके", "ঠিক আছে", "ওকে")
     )
 
     private val REEL_EXCLUDE_IDS = setOf(

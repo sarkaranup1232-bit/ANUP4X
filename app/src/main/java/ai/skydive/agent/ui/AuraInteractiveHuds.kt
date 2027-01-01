@@ -607,6 +607,7 @@ fun AuraAutoIntroShowcaseOverlay(
     var deepAuditMode by rememberSaveable { mutableStateOf(true) }
     var isPaused by remember { mutableStateOf(false) }
     var manualSkipChapterToken by remember { mutableIntStateOf(0) }
+    var restartAuditToken by remember { mutableIntStateOf(0) }
     var stepIndex by remember { mutableIntStateOf(0) }
     var totalSteps by remember { mutableIntStateOf(16) }
     var elapsedSec by remember { mutableIntStateOf(0) }
@@ -635,7 +636,7 @@ fun AuraAutoIntroShowcaseOverlay(
         }
     }
 
-    LaunchedEffect(voiceGatePassed, deepAuditMode) {
+    LaunchedEffect(voiceGatePassed, deepAuditMode, restartAuditToken) {
         if (!voiceGatePassed) return@LaunchedEffect
 
         val userName = AgentPrefs.getUserName(context).ifBlank { "Lucky" }
@@ -643,15 +644,43 @@ fun AuraAutoIntroShowcaseOverlay(
         val useHindi = langPref == VoiceLanguagePref.HI_IN
         val activeVoiceName = AgentPrefs.frontendVoiceSummary(context)
 
+        val appInventory = ai.skydive.agent.intelligence.AppInventoryManager.scanVisibleApps(context, includeIcons = false)
+        val usageResult = ai.skydive.agent.intelligence.UsageIntelligenceManager.queryTopApps(
+            context,
+            ai.skydive.agent.intelligence.UsagePeriod.LAST_7_DAYS,
+            limit = 5
+        )
+        val realFileInv = ai.skydive.agent.intelligence.FileInventoryManager.scanAccessibleFiles(
+            context,
+            extraLogsCount = activity.size,
+            extraMacrosCount = macrosCount
+        )
+        val verifyReport = ai.skydive.agent.intelligence.DeviceVerificationManager.runVerification(context)
         val apps = loadInstalledLaunchableApps(context)
         val memStats = loadRealMemoryStats(context)
-        val fileStats = loadRealFileStats(context, activity.size, macrosCount)
+        val fileStats = RealFileStats(
+            totalCount = realFileInv.totalAccessibleCount,
+            imagesCount = realFileInv.imagesCount,
+            videoCount = realFileInv.videoCount,
+            audioCount = realFileInv.audioCount,
+            docsCount = realFileInv.docsCount,
+            logsCount = activity.size,
+            macrosCount = macrosCount,
+            sampleNames = realFileInv.recentSamples.map { it.name }
+        )
         val perms = withContext(Dispatchers.IO) { PermissionChecker.checkAll(context) }
         val vaultNotesCount = withContext(Dispatchers.IO) {
             ExplicitVaultStore.getInstance(context).apply { hydrateInBackgroundIfNeeded() }.listNotesSnapshot().size
         }
 
-        val appCount = apps.size
+        val appCount = appInventory.visibleCount.takeIf { it > 0 } ?: apps.size
+        val usageSummaryEn = ai.skydive.agent.intelligence.UsageIntelligenceManager.formatSummary(usageResult, bengali = false)
+        val usageSummaryBn = ai.skydive.agent.intelligence.UsageIntelligenceManager.formatSummary(usageResult, bengali = true)
+        val verifyLabelEn = if (verifyReport.fullyVerified) {
+            "All ${verifyReport.totalCount} device verification checks passed"
+        } else {
+            "${verifyReport.passCount} out of ${verifyReport.totalCount} device checks passed (partial status)"
+        }
         val top5Apps = apps.take(5).map { it.label }
         val topListSpoken = if (top5Apps.isNotEmpty()) top5Apps.joinToString(", ") else "YouTube, Camera, Settings"
         val top1 = apps.getOrNull(0)?.label ?: "YouTube"
@@ -901,23 +930,23 @@ fun AuraAutoIntroShowcaseOverlay(
                     deepMinMs = 56_000L
                 ),
                 AuditChapter(
-                    badge = "2 · All $appCount Apps Grid",
+                    badge = "2 · Visible $appCount Apps Grid",
                     mode = AuraHudMode.APPS,
                     appsSubMode = 1,
                     spokenSegments = listOf(
-                        "Chapter two: scanning every application on your ${Build.MODEL} inside our circular glowing radar grid. I found $appCount launchable apps, led by $topListSpoken.",
-                        "Each circular node is indexed in real time with priority rings around the apps you open most. Whenever you say 'Open $top1' or 'Launch $top3', I route straight there in milliseconds."
+                        "Chapter two: scanning every launchable app Android makes visible on your ${Build.MODEL}. I found $appCount visible apps (${appInventory.userAppCount} user apps and ${appInventory.systemAppCount} system apps), led by $topListSpoken.",
+                        "Note: Android package visibility limits hidden system packages. Whenever you say 'Open $top1' or 'Launch $top3', I route straight there in milliseconds."
                     ),
                     quickFallbackMs = 4200L,
                     deepMinMs = 58_000L
                 ),
                 AuditChapter(
-                    badge = "3 · Most Used Apps Orbit",
+                    badge = "3 · Real Usage Orbit",
                     mode = AuraHudMode.APPS,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Locking onto your Most Used Neural Orbit. Right now your top triangle brings together $top1, $top2, and $top3 connected by live energy beams.",
-                        "Every time you launch or automate an app through Deepx, these weights refine themselves automatically so your favorite social, video, and daily tools stay one breath away."
+                        "Checking real app usage statistics. $usageSummaryEn",
+                        "To keep your privacy safe, Usage Access stays completely local on your phone and is never uploaded."
                     ),
                     quickFallbackMs = 4000L,
                     deepMinMs = 58_000L
@@ -1055,12 +1084,12 @@ fun AuraAutoIntroShowcaseOverlay(
                     deepMinMs = 58_000L
                 ),
                 AuditChapter(
-                    badge = "16 · Phone Purify Complete",
+                    badge = "16 · Device Check Complete",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Complete 15-minute phone purify and audit finished, $userName! All $appCount apps, YouTube and Facebook controls, CPU and memory health, permissions, and ${fileStats.totalCount} indexed files are verified and spotless.",
-                        "Anytime you want this tour again, just say 'Show me again' or 'আরেকবার দেখাও'. Taking you smoothly to your Aura Main Home now!"
+                        "Device check finished, $userName! Status: $verifyLabelEn. Visible apps scanned: $appCount (${appInventory.userAppCount} user, ${appInventory.systemAppCount} system). Accessible scanned files: ${fileStats.totalCount}. $usageSummaryEn",
+                        "স্বাগতম! আপনার ফোনের প্রাথমিক যাচাই সম্পন্ন হয়েছে। $usageSummaryBn যেকোনো সময় 'Show me again' বা 'আরেকবার দেখাও' বললেই আমি আবার দেখাব।"
                     ),
                     quickFallbackMs = 3800L,
                     deepMinMs = 56_000L
@@ -1549,6 +1578,27 @@ fun AuraAutoIntroShowcaseOverlay(
                                     Text("Next", style = MaterialTheme.typography.labelMedium, color = AuraNeonTokens.NeonCyan)
                                     Icon(Icons.Rounded.SkipNext, contentDescription = "Next chapter", tint = AuraNeonTokens.NeonCyan, modifier = Modifier.size(16.dp))
                                 }
+                            }
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, AuraNeonTokens.NeonCyan.copy(alpha = 0.45f)),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .pressBounce {
+                                        isPaused = false
+                                        elapsedSec = 0
+                                        McpState.stopAllSpeechAndHud()
+                                        restartAuditToken++
+                                    }
+                            ) {
+                                Text(
+                                    text = "Repeat",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = AuraNeonTokens.NeonCyan,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
+                                )
                             }
                         }
 

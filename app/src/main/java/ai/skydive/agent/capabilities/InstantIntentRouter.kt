@@ -43,12 +43,25 @@ object InstantIntentRouter {
         "messenger" to ("com.facebook.orca" to "Messenger"),
         "telegram" to ("org.telegram.messenger" to "Telegram"),
         "spotify" to ("com.spotify.music" to "Spotify"),
-        "twitter" to ("com.twitter.android" to "X")
+        "twitter" to ("com.twitter.android" to "X"),
+        "maps" to ("com.google.android.apps.maps" to "Maps"),
+        "google maps" to ("com.google.android.apps.maps" to "Maps"),
+        "ম্যাপস" to ("com.google.android.apps.maps" to "Maps"),
+        "ম্যাপ" to ("com.google.android.apps.maps" to "Maps"),
+        "ফেসবুক" to ("com.facebook.katana" to "Facebook"),
+        "ইন্সটাগ্রাম" to ("com.instagram.android" to "Instagram"),
+        "ইনস্টাগ্রাম" to ("com.instagram.android" to "Instagram"),
+        "হোয়াটসঅ্যাপ" to ("com.whatsapp" to "WhatsApp"),
+        "হোয়াটসঅ্যাপ" to ("com.whatsapp" to "WhatsApp"),
+        "টেলিগ্রাম" to ("org.telegram.messenger" to "Telegram"),
+        "ক্রোম" to ("com.android.chrome" to "Chrome"),
+        "স্পটিফাই" to ("com.spotify.music" to "Spotify")
     )
 
     private val OPEN_VERBS = listOf(
         "open ", "launch ", "start ", "play music", "play song", "play songs",
-        "kholo", "khol do", "khol dena", "chalu karo", "bajao", "lagao", "खोलो", "खोल दो", "बजाओ"
+        "kholo", "khol do", "khol dena", "chalu karo", "bajao", "lagao", "खोलो", "खोल दो", "बजाओ",
+        "খোলো", "খুলে দাও", "চালু করো", "ওপেন"
     )
 
     private val YOUTUBE_PLAY_PREFIXES = listOf(
@@ -82,7 +95,12 @@ object InstantIntentRouter {
     private val GENERIC_PLAY = setOf("it", "music", "song", "songs", "pause", "next", "again", "video", "reel", "reels")
     // Preserve specific-before-generic matching without compiling patterns per utterance.
     private val appMatchers = APP_PACKAGES.map { (name, pkg) ->
-        Regex("\\b${Regex.escape(name)}\\b") to pkg
+        val pattern = if (name.all { it.code < 128 }) {
+            "\\b${Regex.escape(name)}\\b"
+        } else {
+            "(?:^|[\\s,.?!।])${Regex.escape(name)}(?:$|[\\s,.?!।])"
+        }
+        Regex(pattern) to pkg
     }
 
     private val recentLaunchLock = Any()
@@ -171,8 +189,26 @@ object InstantIntentRouter {
         if (lower in setOf("previous reel", "prev reel", "last reel", "पिछली रील")) {
             return InstantIntentMatch("reel_step", "prev", "Previous Reel")
         }
-        if (lower in setOf("skip ad", "skip the ad", "skip ads", "ad skip karo", "ऐड स्किप करो")) {
+        if (lower in setOf("skip ad", "skip the ad", "skip ads", "ad skip karo", "ऐड स्किप करो", "অ্যাড স্কিপ")) {
             return InstantIntentMatch("skip_ad", "manual", "Skip Ad")
+        }
+
+        // 0B. Fast Google Maps turn-by-turn navigation & direct safe dialer intent
+        val mapsNavMatch = Regex("""^(?:navigate to|directions? to|route to|maps? directions? to)\s+(.+)$""")
+            .matchEntire(lower)
+        if (mapsNavMatch != null) {
+            val dest = mapsNavMatch.groupValues[1].trim()
+            if (dest.isNotEmpty()) {
+                return InstantIntentMatch("maps_navigate", dest, "Maps: $dest")
+            }
+        }
+        val dialMatch = Regex("""^(?:call|dial)\s+(\+?[0-9][0-9\s\-]{5,})$""")
+            .matchEntire(lower)
+        if (dialMatch != null) {
+            val digits = dialMatch.groupValues[1].replace(Regex("[^+0-9]"), "")
+            if (digits.length >= 6) {
+                return InstantIntentMatch("dial_number", digits, "Call $digits")
+            }
         }
 
         // 0. Reels / Shorts auto-scroll intent requires explicit scroll/stop intent (never hijack "click reel button on Instagram"!)
@@ -399,8 +435,31 @@ object InstantIntentRouter {
             context.startActivity(intent)
             true
         }.getOrDefault(false)
+        "maps_navigate" -> openMapsNavigation(context, match.target)
+        "dial_number" -> runCatching {
+            val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", match.target, null)).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
         "app" -> openApp(context, match.target)
         else -> false
+    }
+
+    fun openMapsNavigation(context: Context, destination: String): Boolean {
+        val clean = destination.trim()
+        if (clean.isEmpty()) return false
+        val encoded = Uri.encode(clean)
+        val navIntent = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=$encoded")).apply {
+            setPackage("com.google.android.apps.maps")
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        if (runCatching { context.startActivity(navIntent); true }.getOrDefault(false)) return true
+        val geoIntent = Intent(Intent.ACTION_VIEW, Uri.parse("geo:0,0?q=$encoded")).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        }
+        return runCatching { context.startActivity(geoIntent); true }.getOrDefault(false)
     }
 
     private fun openDefaultMusicApp(context: Context): Boolean {

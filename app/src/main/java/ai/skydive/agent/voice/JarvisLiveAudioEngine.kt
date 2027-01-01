@@ -173,7 +173,7 @@ class JarvisLiveAudioEngine(
         internal const val HEARTBEAT_TIMEOUT_MS = 15_000
         internal const val PING_INTERVAL_MS = HEARTBEAT_TIMEOUT_MS / 2L
         private const val TURN_STALL_TIMEOUT_MS = 16_000L
-        private const val SETUP_TIMEOUT_MS = 5_000L
+        private const val SETUP_TIMEOUT_MS = 3_800L
         private const val MAX_RECONNECT_ATTEMPTS = 24
 
         /**
@@ -1093,6 +1093,7 @@ class JarvisLiveAudioEngine(
             "\nWhenever the user corrects a wrong tap or says not to repeat a mistake, IMMEDIATELY call learn_mistake_rule(app_package, user_goal, wrong_target, correct_target, rule_summary)." +
             "\nNever say that a tap, dial or message happened unless the phone confirms it. A Jarvis approval is not a WhatsApp or Android prompt. While working on a task you may talk casually and naturally with brief progress updates; only go quiet when the user asks you to be quiet (e.g. 'चुप हो जाओ' / 'silent हो जाओ') or stops speaking. Never narrate guesses; give the accurate result in the speaker's language once confirmed." +
             "\nFor visual explanations call show_visual_explanation with the exact spoken question and explain the concept aloud. Only use show_visual_lesson for explicit cards or practice decks. Never substitute cards for a requested visual." +
+            "\nRespond quickly and concisely in the user's exact language (Bengali, Hindi, Hinglish, or English). Execute requested phone actions directly via tools (calls, messages, Maps navigation, YouTube, Facebook, Instagram) without unnecessary filler." +
             ai.skydive.agent.automation.MistakeRuleEngine.formatActiveRulesForPrompt(
                 ai.skydive.agent.accessibility.SkydiveAccessibilityService.foregroundPackage()
             ).let { if (it.isNotEmpty()) "\n$it" else "" }
@@ -1123,7 +1124,7 @@ class JarvisLiveAudioEngine(
             val socket = LightweightTlsWebSocket(
                 uri = uri,
                 extraHeaders = mapOf("x-goog-api-key" to activeApiKey),
-                connectTimeoutMs = 4_500,
+                connectTimeoutMs = 3_500,
                 readTimeoutMs = HEARTBEAT_TIMEOUT_MS, // Pongs and application frames both satisfy the socket read deadline.
                 onTextFrame = { frame -> handleServerMessage(mySeq, frame) },
                 onBinaryFrame = { bytes ->
@@ -1178,6 +1179,7 @@ class JarvisLiveAudioEngine(
                 reconnectPending.set(false)
                 setupCompletedForThisSocket.set(true)
                 activeModel = model
+                ai.skydive.agent.brain.GeminiModelDiscovery.liveSuccess(activeApiKey, model)
                 reconnectAttempts.set(0)
                 val displayModel = friendlyModelDisplay(model)
                 val label = if (activeVoiceMode == LiveVoiceMode.GEMINI_TEXT_WITH_CARTESIA) {

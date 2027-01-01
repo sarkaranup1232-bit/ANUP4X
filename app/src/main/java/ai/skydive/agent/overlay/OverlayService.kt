@@ -168,8 +168,12 @@ class OverlayService : Service() {
         observeJobs.forEach { it.cancel() }
         observeJobs.clear()
         observeJobs += scope.launch { McpState.brainLive.collectLatest { jarvisRobotView?.invalidate() } }
-        val suppressOverlay = combine(McpState.appInForeground, McpState.inPipMode) { inApp, inPip ->
-            inApp || inPip
+        val suppressOverlay = combine(
+            McpState.appInForeground,
+            McpState.inPipMode,
+            McpState.assistantSheetVisible
+        ) { inApp, inPip, assistantVisible ->
+            inApp || inPip || assistantVisible
         }
         observeJobs += scope.launch {
             combine(McpState.highlight, suppressOverlay) { target, suppressed ->
@@ -212,7 +216,7 @@ class OverlayService : Service() {
                     cursorView?.alpha = 0f
                     return@collect
                 }
-                if (!McpState.appInForeground.value || McpState.inPipMode.value) {
+                if (!McpState.assistantSheetVisible.value && (!McpState.appInForeground.value || McpState.inPipMode.value)) {
                     cursorView?.let { cv ->
                         if (cv.visibility != View.VISIBLE) cv.visibility = View.VISIBLE
                         cv.alpha = 1f
@@ -879,8 +883,9 @@ class OverlayService : Service() {
             McpState.speakAmplitude.value
         )
         updatePillAppearance(McpState.mode.value)
-        updateOverlayVisibility(McpState.appInForeground.value)
-        if (!McpState.appInForeground.value) {
+        val suppressedNow = McpState.appInForeground.value || McpState.inPipMode.value || McpState.assistantSheetVisible.value
+        updateOverlayVisibility(suppressedNow)
+        if (!suppressedNow) {
             robotView.setAnimationActive(true)
             robotView.postDelayed({ robotView.triggerGreetingWave("You rang?") }, 260L)
         }
