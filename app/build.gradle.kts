@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         applicationId = "com.aistudio.deepxjarvis.kqmzxp"
-        minSdk = 26
+        minSdk = 31
         targetSdk = 36
         versionCode = 72
         versionName = "4.8.0"

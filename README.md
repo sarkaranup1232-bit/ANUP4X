@@ -11,6 +11,6 @@ Native Android Kotlin and Jetpack Compose AI companion, voice assistant, and scr
 
 ## Build Configuration
 - **Language / UI**: Kotlin, Jetpack Compose, Material Design 3
-- **SDK**: `minSdk = 26`, `compileSdk = 36`, `targetSdk = 36`
+- **SDK**: `minSdk = 31` (Android 12+), `compileSdk = 36`, `targetSdk = 36`
 - **Build System**: Gradle 9.3.1 (Kotlin DSL), AGP 9.1.1, single unified build (`ENABLE_SCREEN_CONTROL = true`, bundled `liblitertlm_jni.so` with `ALLOW_DYNAMIC_SO_DOWNLOAD = false`)
 - **Tests**: `./gradlew :app:testDebugUnitTest` (JUnit + Robolectric)
