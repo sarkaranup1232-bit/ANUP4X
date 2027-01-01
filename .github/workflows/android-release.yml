@@ -17,29 +17,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Validate required signing secrets
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          MISSING=""
-          [ -z "${KEYSTORE_BASE64}" ] && MISSING="$MISSING KEYSTORE_BASE64"
-          [ -z "${STORE_PASSWORD}" ] && MISSING="$MISSING STORE_PASSWORD"
-          [ -z "${KEY_ALIAS}" ] && MISSING="$MISSING KEY_ALIAS"
-          [ -z "${KEY_PASSWORD}" ] && MISSING="$MISSING KEY_PASSWORD"
-          if [ -n "$MISSING" ]; then
-            echo "::error::Missing required GitHub Secret(s):$MISSING. Add them in Repo Settings -> Secrets and variables -> Actions -> New repository secret."
-            exit 1
-          fi
-          echo "All 4 signing secrets are present."
+        uses: actions/checkout@v6
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -93,7 +74,7 @@ jobs:
           echo "$GRADLE_HOME/bin" >> "$GITHUB_PATH"
           "$GRADLE_HOME/bin/gradle" --version
 
-      - name: Decode and verify release keystore
+      - name: Prepare keystore, build and sign release APK
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
@@ -102,27 +83,53 @@ jobs:
         run: |
           set -euo pipefail
           KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
-          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
-          if [ ! -s "$KEYSTORE_PATH" ]; then
-            echo "::error::KEYSTORE_BASE64 decoded to an empty file."
-            exit 1
-          fi
-          keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
-          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "Release keystore verified for alias '$KEY_ALIAS'."
+          rm -f "$KEYSTORE_PATH"
 
-      - name: Build and sign release APK
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
+          MISSING=""
+          [ -z "${KEYSTORE_BASE64}" ] && MISSING="$MISSING KEYSTORE_BASE64"
+          [ -z "${STORE_PASSWORD}" ] && MISSING="$MISSING STORE_PASSWORD"
+          [ -z "${KEY_ALIAS}" ] && MISSING="$MISSING KEY_ALIAS"
+          [ -z "${KEY_PASSWORD}" ] && MISSING="$MISSING KEY_PASSWORD"
+
+          if [ -z "$MISSING" ]; then
+            echo "All 4 signing secrets found. Decoding and verifying permanent release keystore..."
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$KEYSTORE_PATH"
+            if [ ! -s "$KEYSTORE_PATH" ]; then
+              echo "::error::KEYSTORE_BASE64 decoded to an empty file."
+              exit 1
+            fi
+            keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
+            SIGN_STORE_PASSWORD="$STORE_PASSWORD"
+            SIGN_KEY_ALIAS="$KEY_ALIAS"
+            SIGN_KEY_PASSWORD="$KEY_PASSWORD"
+            echo "SIGNING_MODE=permanent" >> "$GITHUB_ENV"
+            echo "Release keystore verified for alias '$SIGN_KEY_ALIAS'."
+          else
+            echo "::warning::Missing GitHub Secret(s):$MISSING. Generating a temporary signing keystore for this build. Add all 4 secrets in Repo Settings -> Secrets and variables -> Actions to enable permanent signing and in-place updates."
+            TEMP_PW="$(openssl rand -hex 16)"
+            echo "::add-mask::$TEMP_PW"
+            export TEMP_PW
+            SIGN_STORE_PASSWORD="$TEMP_PW"
+            SIGN_KEY_ALIAS="deepx_temp"
+            SIGN_KEY_PASSWORD="$TEMP_PW"
+            keytool -genkeypair -noprompt \
+              -storetype PKCS12 \
+              -keystore "$KEYSTORE_PATH" \
+              -storepass:env TEMP_PW \
+              -keypass:env TEMP_PW \
+              -alias "$SIGN_KEY_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Deepx,O=Deepx,C=US"
+            echo "SIGNING_MODE=temporary" >> "$GITHUB_ENV"
+          fi
+
           gradle :app:assembleRelease --no-daemon --console=plain --stacktrace \
             -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
-            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+            -Pandroid.injected.signing.store.password="$SIGN_STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$SIGN_KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$SIGN_KEY_PASSWORD"
 
           APK_SRC="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' | head -n 1)"
           if [ -z "$APK_SRC" ] || [ ! -s "$APK_SRC" ]; then
@@ -142,7 +149,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/release.jks"
 
       - name: Upload APK as workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Deepx-Release-APK-v1.0.${{ github.run_number }}
           path: dist/Deepx-v1.0.${{ github.run_number }}-release.apk
@@ -150,12 +157,13 @@ jobs:
           retention-days: 90
 
       - name: Publish APK to GitHub Releases
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: Deepx Release v1.0.${{ github.run_number }}
           body: |
-            Automated signed Android Release APK built from commit `${{ github.sha }}`.
+            Automated signed Android 12+ (minSdk 31) Release APK built from commit `${{ github.sha }}`.
+            Signing mode: `${{ env.SIGNING_MODE }}` (add `KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` secrets for permanent in-place updates).
           files: dist/Deepx-v1.0.${{ github.run_number }}-release.apk
           draft: false
           prerelease: false
