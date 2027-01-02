@@ -176,7 +176,7 @@ object SkydiveWebResearchEngine {
 
     suspend fun loadSafeBitmaps(
         photos: List<RichMediaImage>,
-        maxPhotos: Int = 4,
+        maxPhotos: Int = 10,
         maxDimPx: Int = 840
     ): List<SkydivePhotoItem> = withContext(Dispatchers.IO) {
         val candidates = photos
@@ -203,7 +203,7 @@ object SkydiveWebResearchEngine {
                 if (none { it.url == img }) add(RichMediaImage(img, dossier.title))
             }
         }.toMutableList()
-        if (rawPhotos.size < 2 && dossier.title.isNotBlank()) {
+        if (rawPhotos.size < 8 && dossier.title.isNotBlank()) {
             val lang = when {
                 brief?.sources?.any { it.url.contains("bn.wikipedia.org") } == true ||
                     RichExplanationHub.containsBengali(dossier.title) -> "bn"
@@ -407,14 +407,23 @@ object SkydiveWebResearchEngine {
             onProgress(if (isBn) "ওয়েবসাইটের ছবি যাচাই করা হচ্ছে…" else "Loading verified photos…")
         }
 
-        // Gather multiple real verified photos in parallel (Website OG images + Matrix + Wiki media-list + Commons)
+        // Gather up to 10 real verified photos in parallel (Website OG/IMG images + Matrix + Wiki media-list + Commons)
         val rawPhotoCandidates = mutableListOf<RichMediaImage>()
-        val groundedImage = jStr(groundedJson, "image")
-        if (groundedImage.isNotBlank()) {
-            rawPhotoCandidates += RichMediaImage(groundedImage, topic)
+        val groundedImages = (groundedJson?.get("images") as? JsonArray).orEmpty()
+            .filterIsInstance<JsonPrimitive>()
+            .mapNotNull { it.contentOrNull?.trim()?.takeIf { url -> url.isNotBlank() } }
+        if (groundedImages.isNotEmpty()) {
+            groundedImages.forEachIndexed { idx, img ->
+                rawPhotoCandidates += RichMediaImage(img, if (idx == 0) topic else "$topic · Photo ${idx + 1}")
+            }
+        } else {
+            val groundedImage = jStr(groundedJson, "image")
+            if (groundedImage.isNotBlank()) {
+                rawPhotoCandidates += RichMediaImage(groundedImage, topic)
+            }
         }
         val matrixImage = matrixBrief?.image.orEmpty()
-        if (matrixImage.isNotBlank()) {
+        if (matrixImage.isNotBlank() && rawPhotoCandidates.none { it.url == matrixImage }) {
             rawPhotoCandidates += RichMediaImage(matrixImage, matrixBrief?.title?.ifBlank { topic } ?: topic)
         }
 
@@ -423,8 +432,12 @@ object SkydiveWebResearchEngine {
 
         val extraAttributionSources = mutableListOf<BriefSource>()
         coroutineScope {
-            val ogExtra = if (groundedImage.isBlank() && mergedSources.isNotEmpty()) {
-                async { runCatching { SourceIllustration.fetchOgImageFromUrls(mergedSources.map { it.url }) }.getOrNull() }
+            val ogExtra = if (groundedImages.size < 4 && mergedSources.isNotEmpty()) {
+                async {
+                    runCatching {
+                        SourceIllustration.fetchOgImagesFromUrls(mergedSources.map { it.url }, maxCount = 8)
+                    }.getOrDefault(emptyList())
+                }
             } else null
             val wikiMedia = async {
                 runCatching {
@@ -436,22 +449,32 @@ object SkydiveWebResearchEngine {
                 }.getOrDefault(emptyList())
             }
             val commonsExtra = async {
-                runCatching { SourceIllustration.commons(topic) }.getOrNull()
+                runCatching { SourceIllustration.commonsMultiple(topic, maxCount = 6) }.getOrDefault(emptyList())
             }
 
-            ogExtra?.await()?.let { rawPhotoCandidates += RichMediaImage(it, "$topic · Website") }
-            rawPhotoCandidates += wikiMedia.await()
-            commonsExtra.await()?.let { (imgData, creditUrl) ->
-                rawPhotoCandidates += RichMediaImage(imgData, "$topic · Wikimedia Commons")
+            ogExtra?.await()?.forEachIndexed { idx, imgData ->
+                if (rawPhotoCandidates.none { it.url == imgData }) {
+                    rawPhotoCandidates += RichMediaImage(imgData, "$topic · Web ${idx + 1}")
+                }
+            }
+            wikiMedia.await().forEach { media ->
+                if (rawPhotoCandidates.none { it.url == media.url }) {
+                    rawPhotoCandidates += media
+                }
+            }
+            commonsExtra.await().forEachIndexed { idx, (imgData, creditUrl) ->
+                if (rawPhotoCandidates.none { it.url == imgData }) {
+                    rawPhotoCandidates += RichMediaImage(imgData, "$topic · Commons ${idx + 1}")
+                }
                 sanitizeHttpsUrl(creditUrl)?.let { cleanCredit ->
-                    if (mergedSources.none { it.url == cleanCredit }) {
+                    if (mergedSources.none { it.url == cleanCredit } && extraAttributionSources.none { it.url == cleanCredit }) {
                         extraAttributionSources += BriefSource("Wikimedia Commons · $topic", cleanCredit)
                     }
                 }
             }
         }
 
-        val verifiedPhotos = loadSafeBitmaps(rawPhotoCandidates, maxPhotos = 4)
+        val verifiedPhotos = loadSafeBitmaps(rawPhotoCandidates, maxPhotos = 10)
         val finalSources = (mergedSources + extraAttributionSources).distinctBy { it.url }.take(12)
         val parsedMetrics = (groundedJson?.get("series") as? JsonArray).orEmpty()
             .filterIsInstance<JsonObject>()

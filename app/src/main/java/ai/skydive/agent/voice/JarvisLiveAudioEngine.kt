@@ -1063,7 +1063,8 @@ class JarvisLiveAudioEngine(
     }
 
     private suspend fun connectWithModelFallback(mySeq: Long, isReconnect: Boolean): Boolean {
-        val userName = vault.cachedUserName ?: AgentPrefs.getUserName(appContext)
+        val userName = vault.cachedUserName?.takeIf { !it.equals("Lucky", ignoreCase = true) }
+            ?: AgentPrefs.getUserDisplayOrDefaultName(appContext)
         val taskModeNote = if (activeVoiceMode == LiveVoiceMode.GEMINI_TEXT_WITH_CARTESIA) {
             "\nREAL-TIME PRECISION: Answer in the very first syllable with zero filler, zero apology, and instant mid-sentence language switching (Hindi, Hinglish, Urdu, Bengali, Nepali, English) whenever requested — even inside the same book page. Act decisively on the exact visible target immediately." +
             "\nCONTINUOUS FULL-TASK MODE: When the user asks to explain an entire book, full chapter, or anything from start to finish without stopping ('poori book', 'shuru se end tak', 'bina ruke', 'don't stop'), ignore the 1-3 sentence casual limit. Deliver section by section thoroughly without stopping to ask 'should I continue?'. When you finish a turn without reaching the true end, the phone will automatically send [AUTO_CONTINUE] so you continue seamlessly from the very next sentence. Emit [TASK_COMPLETE] ONLY once at the very end when the entire requested task/book is completely done."
@@ -1093,7 +1094,7 @@ class JarvisLiveAudioEngine(
             "\nWhenever the user corrects a wrong tap or says not to repeat a mistake, IMMEDIATELY call learn_mistake_rule(app_package, user_goal, wrong_target, correct_target, rule_summary)." +
             "\nNever say that a tap, dial or message happened unless the phone confirms it. A Jarvis approval is not a WhatsApp or Android prompt. While working on a task you may talk casually and naturally with brief progress updates; only go quiet when the user asks you to be quiet (e.g. 'चुप हो जाओ' / 'silent हो जाओ') or stops speaking. Never narrate guesses; give the accurate result in the speaker's language once confirmed." +
             "\nFor visual explanations call show_visual_explanation with the exact spoken question and explain the concept aloud. Only use show_visual_lesson for explicit cards or practice decks. Never substitute cards for a requested visual." +
-            "\nRespond quickly and concisely in the user's exact language (Bengali, Hindi, Hinglish, or English). Execute requested phone actions directly via tools (calls, messages, Maps navigation, YouTube, Facebook, Instagram) without unnecessary filler." +
+            "\nRespond immediately and concisely in the user's exact language (Bengali, Hindi, Hinglish, or English). Never hesitate, stall, or add disclaimers on legitimate commands — execute requested phone actions directly via tools (calls, messages, Maps navigation, YouTube, Facebook, Instagram, notifications) right away." +
             ai.skydive.agent.automation.MistakeRuleEngine.formatActiveRulesForPrompt(
                 ai.skydive.agent.accessibility.SkydiveAccessibilityService.foregroundPackage()
             ).let { if (it.isNotEmpty()) "\n$it" else "" }
@@ -1477,6 +1478,10 @@ class JarvisLiveAudioEngine(
             if (finishedNow) {
                 inputFinished.set(true)
                 awaitingReplySinceMs.set(nowMs)
+                val finishedUtterance = synchronized(transcriptLock) { userTranscriptBuf.toString().trim() }
+                ai.skydive.agent.core.MousumiGfPersonaEngine.detectModeSwitch(finishedUtterance)?.let { gfSwitch ->
+                    ai.skydive.agent.core.MousumiGfPersonaEngine.applyModeSwitch(appContext, gfSwitch)
+                }
             }
             if (finishedNow || sc["outputTranscription"] != null || sc["modelTurn"] != null) {
                 val curTurnId = utteranceId.get()
@@ -1515,7 +1520,39 @@ class JarvisLiveAudioEngine(
                     }
                 }
                 if (!screenHandled.get()) {
-                    if (completedInput.isNotEmpty() && !routeScreen(completedInput, mySeq, allowApproval = inputFinished.get() || sc["modelTurn"] != null) && handlePresentation(completedInput)) return
+                    if (completedInput.isNotEmpty()) {
+                        val claimedScreen = routeScreen(
+                            completedInput,
+                            mySeq,
+                            allowApproval = inputFinished.get() || sc["modelTurn"] != null
+                        )
+                        if (claimedScreen) return
+                        if (finishedNow) {
+                            val quickMatch = InstantIntentRouter.parseAction(completedInput)
+                            if (quickMatch != null &&
+                                !InstantIntentRouter.wasRecentlyLaunched(quickMatch.kind, quickMatch.target) &&
+                                screenHandled.compareAndSet(false, true)
+                            ) {
+                                localHandled.set(true)
+                                val turnToken = utteranceId.get()
+                                (sessionScope ?: engineScope).launch(Dispatchers.Main.immediate) {
+                                    val result = InstantIntentRouter.execute(appContext, completedInput)
+                                    if (result.handled && turnToken == utteranceId.get() && sessionSeq.get() == mySeq) {
+                                        val msg = "Opening ${quickMatch.label}."
+                                        McpState.setCaption(msg)
+                                        McpState.recordLocalExchange(completedInput, msg, "voice")
+                                        deliverLiveResult(turnToken, msg) {
+                                            sessionSeq.get() == mySeq && isActive() && turnToken == utteranceId.get()
+                                        }
+                                    } else if (!result.handled) {
+                                        screenHandled.set(false)
+                                    }
+                                }
+                                return@let
+                            }
+                        }
+                        if (handlePresentation(completedInput)) return
+                    }
                 }
             }
 

@@ -101,15 +101,20 @@ class OverlayService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var windowManager: WindowManager? = null
+    private var borderLightView: FeatheredBorderLightView? = null
+    private var borderLightParams: WindowManager.LayoutParams? = null
     private var highlightView: HighlightCanvasView? = null
     private var cursorView: SkydiveCursorView? = null
     private var holoView: HoloGlassOverlayView? = null
     private var holoParams: WindowManager.LayoutParams? = null
     private var rootDock: LinearLayout? = null
     private var jarvisRobotView: JarvisRobotView? = null
+    private var shareBadgeView: TextView? = null
     private var drawerRow: LinearLayout? = null
     private var toastLabel: TextView? = null
     private var drawerPauseChip: TextView? = null
+    private var drawerShareChip: TextView? = null
+    private var drawerBorderChip: TextView? = null
     private var drawerReelsChip: TextView? = null
     private var drawerScrollChip: TextView? = null
     private var drawerCharChip: TextView? = null
@@ -285,6 +290,33 @@ class OverlayService : Service() {
                 updateOverlayVisibility(suppressed)
             }
         }
+        observeJobs += scope.launch {
+            combine(
+                McpState.borderLightEnabled,
+                McpState.orbState,
+                McpState.speakAmplitude,
+                McpState.screenShareActive,
+                suppressOverlay
+            ) { enabled, orb, speakAmp, sharing, suppressed ->
+                Triple(enabled && !suppressed, orb to speakAmp, sharing)
+            }.collectLatest { (showBorder, voicePair, sharing) ->
+                borderLightView?.let { bl ->
+                    bl.updateState(voicePair.first, voicePair.second, sharing)
+                    bl.visibility = if (showBorder) View.VISIBLE else View.GONE
+                    bl.setAnimationActive(showBorder)
+                    borderLightParams?.let { bp ->
+                        bp.alpha = if (showBorder) layerOpacity else 0f
+                        if (bl.isAttachedToWindow) runCatching { windowManager?.updateViewLayout(bl, bp) }
+                    }
+                }
+                drawerBorderChip?.text = if (McpState.borderLightEnabled.value) "Glow ON" else "Glow"
+                drawerBorderChip?.setTextColor(Color.parseColor(if (McpState.borderLightEnabled.value) "#A855F7" else "#DFE6ED"))
+                drawerShareChip?.text = if (sharing) "Stop Share" else "Share"
+                drawerShareChip?.setTextColor(Color.parseColor(if (sharing) "#EC4899" else "#06B6D4"))
+                shareBadgeView?.visibility = if (sharing && !McpState.appInForeground.value) View.VISIBLE else View.GONE
+                shareBadgeView?.text = McpState.screenShareStatusLabel.value.ifBlank { "Sharing Screen • Tap to Stop" }
+            }
+        }
     }
 
     private var highlightParams: WindowManager.LayoutParams? = null
@@ -377,6 +409,11 @@ class OverlayService : Service() {
                 }
             }
         }
+        borderLightView?.let { bl ->
+            val show = !appInForeground && McpState.borderLightEnabled.value
+            bl.visibility = if (show) View.VISIBLE else View.GONE
+            bl.setAnimationActive(show)
+        }
         cursorView?.visibility = vis
         if (appInForeground) {
             ScreenMarker.clear()
@@ -440,6 +477,32 @@ class OverlayService : Service() {
         } else {
             @Suppress("DEPRECATION")
             WindowManager.LayoutParams.TYPE_PHONE
+        }
+
+        // Layer 0: Non-blocking Feathered Neon Border Light (100% touch-passthrough)
+        val layer0Border = FeatheredBorderLightView(this)
+        val layer0Params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            alpha = layerOpacity
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                fitInsetsTypes = 0
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        if (runCatching { wm.addView(layer0Border, layer0Params); true }.getOrDefault(false)) {
+            borderLightView = layer0Border
+            borderLightParams = layer0Params
         }
 
         val layer1View = HighlightCanvasView(this)
@@ -612,11 +675,28 @@ class OverlayService : Service() {
         val markChip = makeActionChip("↗ Mark", "#78E7FF") {
             ScreenMarker.start(this@OverlayService, scope, ::showFloatingToast)
         }
+        val shareChip = makeActionChip("Share", "#06B6D4") {
+            if (ai.skydive.agent.vision.ScreenShareManager.isSharing()) {
+                ai.skydive.agent.vision.ScreenShareManager.stopSharing(applicationContext)
+                showFloatingToast("Screen sharing stopped")
+            } else {
+                ai.skydive.agent.vision.ScreenShareManager.requestConsentFromOverlay(applicationContext)
+            }
+        }
+        val borderChip = makeActionChip("Glow ON", "#A855F7") {
+            val next = !McpState.borderLightEnabled.value
+            McpState.setBorderLightEnabled(next)
+            showFloatingToast(if (next) "Neon Border Light ON" else "Neon Border Light OFF")
+        }
         val ocrChip = makeActionChip("OCR", "#DFE6ED") { onQuickOcrClicked() }
         val skipChip = makeActionChip("Skip", "#DFE6ED") { onQuickSkipClicked() }
         val torchChip = makeActionChip("Torch", "#DFE6ED") { onQuickTorchClicked() }
 
         val topRow = makeRow().apply {
+            addView(shareChip)
+            addView(makeDivider())
+            addView(borderChip)
+            addView(makeDivider())
             addView(markChip)
             addView(makeDivider())
             addView(talkChip)
@@ -747,12 +827,39 @@ class OverlayService : Service() {
             }
         }
 
+        val shareBadgeBg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dpToPx(999f)
+            setColor(Color.parseColor("#E62A0826"))
+            setStroke(dpToPx(1.2f).toInt().coerceAtLeast(1), Color.parseColor("#EC4899"))
+        }
+        val shareBadge = TextView(this).apply {
+            text = "Sharing Screen • Tap to Stop"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            setTextColor(Color.parseColor("#FDE68A"))
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            background = shareBadgeBg
+            visibility = if (McpState.screenShareActive.value) View.VISIBLE else View.GONE
+            setPadding(dpToPx(10f).toInt(), dpToPx(5f).toInt(), dpToPx(10f).toInt(), dpToPx(5f).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = dpToPx(4f).toInt()
+            }
+            setOnClickListener {
+                ai.skydive.agent.vision.ScreenShareManager.stopSharing(applicationContext)
+                showFloatingToast("Screen sharing stopped")
+            }
+        }
+
         val dockWrapper = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.END
             clipChildren = false
             clipToPadding = false
             setBackgroundColor(Color.TRANSPARENT)
+            addView(shareBadge)
             addView(robotView)
             addView(drawer)
             addView(toast)
@@ -866,9 +973,12 @@ class OverlayService : Service() {
 
         rootDock = dockWrapper
         jarvisRobotView = robotView
+        shareBadgeView = shareBadge
         drawerRow = drawer
         toastLabel = toast
         drawerPauseChip = pauseChip
+        drawerShareChip = shareChip
+        drawerBorderChip = borderChip
         drawerReelsChip = reelsChip
         drawerScrollChip = scrollChip
         drawerCharChip = charNameLabel
@@ -1037,6 +1147,7 @@ class OverlayService : Service() {
         snapAnimator?.cancel()
         snapAnimator = null
         jarvisRobotView?.setAnimationActive(false)
+        borderLightView?.setAnimationActive(false)
         highlightView?.stopAnimations()
         cursorView?.hideNow()
         floatingBrief?.close()
@@ -1044,6 +1155,7 @@ class OverlayService : Service() {
         holoView?.stopAll()
         val wm = windowManager
         if (wm != null) {
+            borderLightView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
             highlightView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
             cursorView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
             holoView?.let { v -> runCatching { wm.removeViewImmediate(v) } }
@@ -1052,6 +1164,8 @@ class OverlayService : Service() {
             statusLabel = null
             rootDock?.let { v -> runCatching { wm.removeViewImmediate(v) } }
         }
+        borderLightView = null
+        borderLightParams = null
         highlightView = null
         highlightParams = null
         cursorView = null
@@ -1059,9 +1173,12 @@ class OverlayService : Service() {
         holoParams = null
         rootDock = null
         jarvisRobotView = null
+        shareBadgeView = null
         drawerRow = null
         toastLabel = null
         drawerPauseChip = null
+        drawerShareChip = null
+        drawerBorderChip = null
         drawerReelsChip = null
         drawerScrollChip = null
         pillParams = null

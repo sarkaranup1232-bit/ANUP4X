@@ -49,7 +49,7 @@ class SilentContinuousAudioSession(
         private const val PREROLL_FRAMES = 20 // 400 ms pre-roll ring buffer
         private const val MIN_UTTERANCE_FRAMES = 10 // >= 200 ms real speech
         private const val MAX_UTTERANCE_FRAMES = 750 // 15 s max single utterance
-        private const val POST_TTS_TAIL_GUARD_MS = 180L
+        private const val POST_TTS_TAIL_GUARD_MS = 130L
 
         private val HALLUCINATION_NOISE = setOf(
             ".", "..", "...", "?", "!", "uh", "um", "hmm", "hm", "ah", "oh",
@@ -111,9 +111,10 @@ class SilentContinuousAudioSession(
             if (cleanKey.isEmpty() || wavBytes.size <= 44) return null
             val b64Audio = Base64.encodeToString(wavBytes, Base64.NO_WRAP)
             val langHint = when (langPref) {
+                VoiceLanguagePref.BN_IN -> "Bengali, Hindi, English, or whatever language the user speaks"
                 VoiceLanguagePref.HI_IN -> "Hindi, Hinglish, or whatever language the user speaks"
                 VoiceLanguagePref.EN_IN -> "English or whatever language the user speaks"
-                VoiceLanguagePref.AUTO -> "the exact language spoken by the user (Nepali, Hindi, Hinglish, English, or any world language)"
+                VoiceLanguagePref.AUTO -> "the exact language spoken by the user (Bengali, Hindi, Hinglish, English, Nepali, or any world language)"
             }
 
             val instruction =
@@ -148,8 +149,8 @@ class SilentContinuousAudioSession(
                     val url = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
                     conn = (url.openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"
-                        connectTimeout = 3_500
-                        readTimeout = 7_500
+                        connectTimeout = 2_500
+                        readTimeout = 5_500
                         doOutput = true
                         setRequestProperty("Content-Type", "application/json; charset=utf-8")
                         setRequestProperty("x-goog-api-key", cleanKey)
@@ -243,8 +244,9 @@ class SilentContinuousAudioSession(
                 if (rec == null) {
                     return@Thread
                 }
-                record = rec
-                val sid = rec.audioSessionId
+                var activeRec: AudioRecord = rec
+                record = activeRec
+                val sid = activeRec.audioSessionId
                 if (AcousticEchoCanceler.isAvailable()) {
                     aec = runCatching { AcousticEchoCanceler.create(sid)?.apply { enabled = true } }.getOrNull()
                 }
@@ -253,12 +255,12 @@ class SilentContinuousAudioSession(
                 }
                 // Skip AutomaticGainControl to prevent ambient noise pumping / false triggers
 
-                rec.startRecording()
+                activeRec.startRecording()
 
                 val vad = VadFrameAnalyzer(
-                    requiredSpeechFrames = 2,    // 40ms snappy speech onset
-                    requiredSilenceFrames = 11,  // 220ms ultra-fast end-of-turn
-                    baseEnergyThreshold = 0.020f,
+                    requiredSpeechFrames = 3,    // 60ms crisp direct-speech onset (rejects background clicks)
+                    requiredSilenceFrames = 9,   // 180ms ultra-fast end-of-turn
+                    baseEnergyThreshold = 0.025f,
                     echoLeakGain = 0.055f
                 )
                 val frameBuf = ShortArray(FRAME_SAMPLES)
@@ -272,14 +274,63 @@ class SilentContinuousAudioSession(
                 var lastRmsUiUpdateMs = 0L
                 val evidence = SpeechEvidence()
                 var echoCouplingRatio = 0.18f
+                var readRecoveryAttempts = 0
 
                 while (captureThread.get() === Thread.currentThread() && !Thread.currentThread().isInterrupted) {
-                    val read = rec.read(frameBuf, 0, FRAME_SAMPLES)
+                    val read = activeRec.read(frameBuf, 0, FRAME_SAMPLES)
                     if (captureThread.get() !== Thread.currentThread()) break
                     if (read < 0) {
-                        McpState.setCaption("Microphone disconnected. Tap to restart.")
+                        if (readRecoveryAttempts < 3 && !McpState.callMuted.value) {
+                            readRecoveryAttempts++
+                            McpState.appendLog("Mic interrupted ($read) — auto-recovering ($readRecoveryAttempts/3)")
+                            runCatching { Thread.sleep(320L) }
+                            if (captureThread.get() !== Thread.currentThread() || Thread.currentThread().isInterrupted) break
+                            var recovered: AudioRecord? = null
+                            for (src in candidateSources) {
+                                val attempt = runCatching {
+                                    AudioRecord(
+                                        src,
+                                        SAMPLE_RATE_HZ,
+                                        AudioFormat.CHANNEL_IN_MONO,
+                                        AudioFormat.ENCODING_PCM_16BIT,
+                                        max(minBuf * 3, FRAME_SAMPLES * 20)
+                                    )
+                                }.getOrNull()
+                                if (attempt != null && attempt.state == AudioRecord.STATE_INITIALIZED) {
+                                    runCatching { attempt.startRecording() }
+                                    recovered = attempt
+                                    break
+                                } else {
+                                    runCatching { attempt?.release() }
+                                }
+                            }
+                            if (recovered != null) {
+                                runCatching { aec?.release() }
+                                runCatching { ns?.release() }
+                                val oldRec = activeRec
+                                runCatching {
+                                    if (oldRec.recordingState == AudioRecord.RECORDSTATE_RECORDING) oldRec.stop()
+                                    oldRec.release()
+                                }
+                                activeRec = recovered
+                                record = recovered
+                                val newSid = recovered.audioSessionId
+                                aec = if (AcousticEchoCanceler.isAvailable()) {
+                                    runCatching { AcousticEchoCanceler.create(newSid)?.apply { enabled = true } }.getOrNull()
+                                } else null
+                                ns = if (NoiseSuppressor.isAvailable()) {
+                                    runCatching { NoiseSuppressor.create(newSid)?.apply { enabled = true } }.getOrNull()
+                                } else null
+                                continue
+                            }
+                        }
+                        if (captureThread.compareAndSet(Thread.currentThread(), null)) {
+                            McpState.appendLog("Mic lost — scheduling seamless fallback restart")
+                            onFallbackWakeNeeded()
+                        }
                         break
                     }
+                    readRecoveryAttempts = 0
                     if (read == 0) continue
                     if (McpState.callMuted.value) {
                         capturingUtterance = false

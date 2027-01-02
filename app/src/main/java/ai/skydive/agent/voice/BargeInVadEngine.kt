@@ -89,10 +89,10 @@ class VadFrameAnalyzer(
         // Dynamic threshold adapts to room ambient noise AND active TTS playback level
         val dynamicThreshold = maxOf(
             baseEnergyThreshold,
-            noiseFloorRms * 2.8f + activeSpeakerAmplitude.coerceIn(0f, 1f) * echoLeakGain
+            noiseFloorRms * 3.1f + activeSpeakerAmplitude.coerceIn(0f, 1f) * echoLeakGain
         )
-        // Human voiced + unvoiced speech @ 16kHz typically falls in ZCR 0.015..0.42
-        val vocalZcr = zcr in 0.012f..0.44f
+        // Human voiced + unvoiced speech @ 16kHz typically falls in ZCR 0.015..0.40
+        val vocalZcr = zcr in 0.015f..0.40f
         val isVoice = rms >= dynamicThreshold && vocalZcr
 
         if (!isVoice && !inSpeechSegment) {

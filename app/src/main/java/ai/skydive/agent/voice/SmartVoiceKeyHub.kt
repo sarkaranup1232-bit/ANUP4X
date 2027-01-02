@@ -278,6 +278,7 @@ object SmartVoiceKeyHub {
                 AgentPrefs.setCartesiaVoiceName(context, speaker.name)
                 AgentPrefs.setCartesiaEnabled(context, true)
                 AgentPrefs.setActiveVoiceProvider(context, "cartesia")
+                activateSystemImmediately(context)
                 McpState.appendLog("Voice active: Cartesia Sonic 3.6 · ${speaker.name}")
             }
 
@@ -290,10 +291,24 @@ object SmartVoiceKeyHub {
                 AgentPrefs.setCartesiaEnabled(context, false)
                 AgentPrefs.setActiveVoiceProvider(context, "gemini")
                 clearTransientCooldowns()
+                activateSystemImmediately(context)
                 McpState.appendLog("AI & Voice active: Gemini · ${speaker.name}")
             }
 
             else -> Unit
+        }
+    }
+
+    private fun activateSystemImmediately(context: Context) {
+        val app = context.applicationContext
+        AgentPrefs.setVoiceSetupDoneOnce(app, true)
+        AgentPrefs.setAiConsentAccepted(app, true)
+        AgentPrefs.setPermissionsCompletedOnce(app, true)
+        AgentPrefs.setSetupComplete(app, true)
+        McpState.notifyPrefsUpdated()
+        runCatching { ai.skydive.agent.service.McpService.start(app) }
+        if (ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL && android.provider.Settings.canDrawOverlays(app)) {
+            runCatching { ai.skydive.agent.overlay.OverlayService.ensureStarted(app) }
         }
     }
 

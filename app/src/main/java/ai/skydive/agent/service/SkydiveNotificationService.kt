@@ -44,10 +44,52 @@ class SkydiveNotificationService : NotificationListenerService() {
 
     companion object {
         private const val MAX_BUFFERED = 40
+        private const val MIN_READ_INTERVAL_MS = 3500L
+        private const val DUPLICATE_NOTIFY_WINDOW_MS = 15_000L
 
         @Volatile
         var instance: SkydiveNotificationService? = null
             private set
+
+        @Volatile
+        private var lastReadTimestampMs: Long = 0L
+
+        @Volatile
+        private var lastReadSignature: String = ""
+
+        internal fun formatSpokenAnnouncement(
+            appLabel: String,
+            title: String,
+            text: String,
+            languageTag: String
+        ): String {
+            val cleanApp = appLabel.trim().take(32)
+            val cleanTitle = title.trim().take(64)
+            val cleanText = text.replace(Regex("\\s+"), " ").trim().take(160)
+            val isBn = languageTag.startsWith("bn", ignoreCase = true) ||
+                cleanTitle.any { it in '\u0980'..'\u09FF' } ||
+                cleanText.any { it in '\u0980'..'\u09FF' }
+            val isHi = !isBn && (languageTag.startsWith("hi", ignoreCase = true) ||
+                cleanTitle.any { it in '\u0900'..'\u097F' } ||
+                cleanText.any { it in '\u0900'..'\u097F' })
+            return when {
+                isBn -> when {
+                    cleanTitle.isNotEmpty() && cleanText.isNotEmpty() -> "$cleanApp থেকে $cleanTitle: $cleanText"
+                    cleanTitle.isNotEmpty() -> "$cleanApp থেকে নতুন বার্তা: $cleanTitle"
+                    else -> "$cleanApp থেকে নোটিফিকেশন: $cleanText"
+                }
+                isHi -> when {
+                    cleanTitle.isNotEmpty() && cleanText.isNotEmpty() -> "$cleanApp पर $cleanTitle: $cleanText"
+                    cleanTitle.isNotEmpty() -> "$cleanApp पर नया नोटिफिकेशन: $cleanTitle"
+                    else -> "$cleanApp से नोटिफिकेशन: $cleanText"
+                }
+                else -> when {
+                    cleanTitle.isNotEmpty() && cleanText.isNotEmpty() -> "New notification from $cleanApp. $cleanTitle: $cleanText"
+                    cleanTitle.isNotEmpty() -> "New notification from $cleanApp: $cleanTitle"
+                    else -> "Notification from $cleanApp: $cleanText"
+                }
+            }
+        }
 
         // Read active notifications on demand. Never retain cleared conversations or
         // process every notification while the assistant is asleep.
@@ -245,6 +287,35 @@ class SkydiveNotificationService : NotificationListenerService() {
             instance = null
         }
         super.onListenerDisconnected()
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        val statusBar = sbn ?: return
+        if (statusBar.packageName == packageName || statusBar.isOngoing) return
+        val notif = statusBar.notification ?: return
+        if (notif.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        if (JarvisPolicy.asleep(this) || JarvisPolicy.protected(this, statusBar.packageName)) return
+        if (McpState.isInLiveCall.value || McpState.callMuted.value) return
+        if (!AutomationSettings.isEnabled(applicationContext, AutomationFeature.NOTIFICATION_REPLIES)) return
+
+        val snap = toSnapshot(statusBar) ?: return
+        if (snap.title.isBlank() && snap.text.isBlank()) return
+        val now = System.currentTimeMillis()
+        val sig = "${snap.packageName}|${snap.title}|${snap.text}"
+        if (sig == lastReadSignature && now - lastReadTimestampMs < DUPLICATE_NOTIFY_WINDOW_MS) return
+        if (now - lastReadTimestampMs < MIN_READ_INTERVAL_MS) return
+
+        lastReadTimestampMs = now
+        lastReadSignature = sig
+
+        val spoken = formatSpokenAnnouncement(
+            appLabel = snap.appLabel,
+            title = snap.title,
+            text = snap.text,
+            languageTag = McpState.voiceLanguage.value.sttTag
+        )
+        McpState.appendLog("Notification · ${snap.appLabel}: ${snap.title.ifBlank { snap.text.take(40) }}")
+        runCatching { McpState.speakWithConfiguredVoice(spoken) }
     }
 
     override fun onDestroy() {

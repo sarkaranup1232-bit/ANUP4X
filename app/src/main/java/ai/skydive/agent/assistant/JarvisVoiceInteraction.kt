@@ -15,21 +15,31 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Region
 import android.os.Bundle
 import android.service.voice.VoiceInteractionService
 import android.service.voice.VoiceInteractionSession
 import android.service.voice.VoiceInteractionSessionService
+import android.speech.RecognitionService
+import android.speech.RecognizerIntent
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.FrameLayout
+import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.OnBackPressedDispatcherOwner
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.activity.setViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -61,6 +71,69 @@ import kotlinx.coroutines.launch
 class JarvisVoiceInteractionService : VoiceInteractionService() {
     override fun onReady() {
         super.onReady()
+        // Keep onReady lightweight and crash-free: never call startForegroundService(microphone|specialUse)
+        // from a cold background VoiceInteractionService bind on Android 12-16, or the OS may kill the
+        // process and drop corner-swipe assistant activation.
+        McpState.appendLog("Default assistant service ready")
+    }
+
+    override fun onLaunchVoiceAssistFromKeyguard() {
+        runCatching {
+            showSession(
+                Bundle(),
+                VoiceInteractionSession.SHOW_WITH_ASSIST or
+                    VoiceInteractionSession.SHOW_WITH_SCREENSHOT
+            )
+        }.onFailure { err ->
+            McpState.appendLog("Keyguard assistant launch failed: ${err.javaClass.simpleName}")
+        }
+    }
+
+    override fun onGetSupportedVoiceActions(voiceActions: Set<String>): Set<String> {
+        return voiceActions.toSet()
+    }
+
+    override fun onShutdown() {
+        McpState.setAssistantSheetVisible(false)
+        super.onShutdown()
+    }
+}
+
+/**
+ * Required Speech RecognitionService bound alongside [JarvisVoiceInteractionService] so Android 12–16
+ * validates Mousumi in Digital Assistant settings without reverting to "None".
+ */
+class DeepxRecognitionService : RecognitionService() {
+    override fun onStartListening(recognizerIntent: Intent?, listener: Callback?) {
+        val cb = listener ?: return
+        val hasMic = ContextCompat.checkSelfPermission(
+            applicationContext,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            runCatching { cb.error(android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) }
+            return
+        }
+        runCatching {
+            cb.readyForSpeech(Bundle())
+            cb.beginningOfSpeech()
+            VoiceAssistantEngine.getShared(applicationContext).second.startListeningFromOverlay()
+            val results = Bundle().apply {
+                putStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION, arrayListOf(""))
+            }
+            cb.results(results)
+        }.onFailure {
+            runCatching { cb.error(android.speech.SpeechRecognizer.ERROR_CLIENT) }
+        }
+    }
+
+    override fun onCancel(listener: Callback?) = Unit
+
+    override fun onStopListening(listener: Callback?) {
+        runCatching {
+            VoiceAssistantEngine.getShared(applicationContext).second.stopListening()
+        }
+        runCatching { listener?.endOfSpeech() }
     }
 }
 
@@ -74,10 +147,15 @@ class JarvisVoiceInteractionSessionService : VoiceInteractionSessionService() {
  * Owns the Lifecycle, SavedStateRegistry, and ViewModelStore needed for Jetpack Compose
  * to render cleanly inside an Android [VoiceInteractionSession] window without an Activity.
  */
-private class SessionViewTreeOwner : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner {
+private class SessionViewTreeOwner(
+    private val fallbackBackHandler: () -> Unit
+) : LifecycleOwner, SavedStateRegistryOwner, ViewModelStoreOwner, OnBackPressedDispatcherOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     private val savedStateController = SavedStateRegistryController.create(this)
     override val viewModelStore: ViewModelStore = ViewModelStore()
+    override val onBackPressedDispatcher: OnBackPressedDispatcher = OnBackPressedDispatcher {
+        fallbackBackHandler()
+    }
 
     private var created = false
 
@@ -91,6 +169,7 @@ private class SessionViewTreeOwner : LifecycleOwner, SavedStateRegistryOwner, Vi
         view.setViewTreeLifecycleOwner(this)
         view.setViewTreeSavedStateRegistryOwner(this)
         view.setViewTreeViewModelStoreOwner(this)
+        view.setViewTreeOnBackPressedDispatcherOwner(this)
     }
 
     fun moveToCreated() {
@@ -166,14 +245,22 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
             }
             return Rect()
         }
+
+        internal fun sanitizeTouchableRegions(rects: List<Rect>): List<Rect> =
+            rects.filter { !it.isEmpty && it.width() > 0 && it.height() > 0 }.map { Rect(it) }
+
+        internal fun isPointInTouchableRegions(rects: List<Rect>, x: Int, y: Int): Boolean =
+            rects.any { it.contains(x, y) }
     }
 
-    private val viewTreeOwner = SessionViewTreeOwner()
+    private val appCtx: Context = context.applicationContext ?: context
+    private val viewTreeOwner = SessionViewTreeOwner(fallbackBackHandler = ::handleSessionBackFallback)
     private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val uiState = MutableStateFlow(SkydiveAssistantSheetState())
 
     private var rootContainer: FrameLayout? = null
     private var sheetBounds: Rect? = null
+    private var touchableRegions: List<Rect> = emptyList()
     private var researchJob: Job? = null
     private var commandJob: Job? = null
     private var stateSyncJob: Job? = null
@@ -183,12 +270,18 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
 
     override fun onCreate() {
         super.onCreate()
+        setUiEnabled(true)
+        setDisabledShowContext(0)
         viewTreeOwner.moveToCreated()
     }
 
     override fun onCreateContentView(): View {
         viewTreeOwner.moveToCreated()
-        val container = FrameLayout(context).apply {
+        runCatching { window?.window?.decorView?.let { viewTreeOwner.attachTo(it) } }
+        // Use the visual SoftInputWindow context on Android 12-16 instead of raw Service context
+        // so Compose/WindowMetrics/Density resolve cleanly without non-visual context errors.
+        val uiContext = runCatching { window?.context }.getOrNull() ?: context
+        val container = FrameLayout(uiContext).apply {
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -197,32 +290,36 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         }
         viewTreeOwner.attachTo(container)
 
-        val composeView = ComposeView(context).apply {
+        val composeView = ComposeView(uiContext).apply {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                Gravity.BOTTOM
+                Gravity.FILL
             )
+            viewTreeOwner.attachTo(this)
             setContent {
                 val state by uiState.collectAsState()
                 val paletteId by McpState.colorPalette.collectAsState()
                 val fontPresetId by McpState.fontPreset.collectAsState()
 
-                SkydiveAssistantOverlayRoot(
-                    state = state,
-                    paletteId = paletteId,
-                    fontPresetId = fontPresetId,
-                    onDismiss = ::dismissSession,
-                    onOpenFullApp = ::openMainActivityExplicitly,
-                    onSetupPermissions = ::openMainActivityExplicitly,
-                    onToggleMic = ::toggleMicrophoneInSession,
-                    onSubmitQuery = ::submitQuery,
-                    onSpeakSummary = ::speakSummaryInSession,
-                    onStopSpeech = ::stopSpeechInSession,
-                    onClearResearch = ::clearResearchResult,
-                    onSheetBoundsPx = ::updateSheetBounds
-                )
+                CompositionLocalProvider(LocalOnBackPressedDispatcherOwner provides viewTreeOwner) {
+                    SkydiveAssistantOverlayRoot(
+                        state = state,
+                        paletteId = paletteId,
+                        fontPresetId = fontPresetId,
+                        onDismiss = ::dismissSession,
+                        onOpenFullApp = ::openMainActivityExplicitly,
+                        onSetupPermissions = ::openMainActivityExplicitly,
+                        onToggleMic = ::toggleMicrophoneInSession,
+                        onSubmitQuery = ::submitQuery,
+                        onSpeakSummary = ::speakSummaryInSession,
+                        onStopSpeech = ::stopSpeechInSession,
+                        onClearResearch = ::clearResearchResult,
+                        onSheetBoundsPx = ::updateSheetBounds,
+                        onTouchableRegionsPx = ::updateTouchableRegions
+                    )
+                }
             }
         }
         container.addView(composeView)
@@ -233,13 +330,23 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
     override fun onComputeInsets(outInsets: Insets) {
         super.onComputeInsets(outInsets)
         val root = rootContainer
+        val decor = runCatching { window?.window?.decorView }.getOrNull()
+        val measuredW = root?.width?.takeIf { it > 0 } ?: decor?.width ?: 0
+        val measuredH = root?.height?.takeIf { it > 0 } ?: decor?.height ?: 0
         val rect = computeTouchableInsetsRect(
             sheetBounds = sheetBounds,
-            rootWidth = root?.width ?: 0,
-            rootHeight = root?.height ?: 0
+            rootWidth = measuredW,
+            rootHeight = measuredH
         )
         outInsets.contentInsets.set(0, 0, 0, 0)
-        if (!rect.isEmpty) {
+        val extraRegions = sanitizeTouchableRegions(touchableRegions)
+        if (extraRegions.isNotEmpty()) {
+            outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
+            outInsets.touchableRegion.set(extraRegions.first())
+            for (i in 1 until extraRegions.size) {
+                outInsets.touchableRegion.op(extraRegions[i], Region.Op.UNION)
+            }
+        } else if (!rect.isEmpty) {
             outInsets.touchableInsets = Insets.TOUCHABLE_INSETS_REGION
             outInsets.touchableRegion.set(rect)
         } else {
@@ -247,31 +354,83 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         }
     }
 
-    override fun onShow(args: Bundle?, showFlags: Int) {
-        super.onShow(args, showFlags)
-        JarvisPolicy.wake(context)
-        McpState.setAssistantSheetVisible(true)
-        viewTreeOwner.moveToResumed()
+    override fun onPrepareShow(args: Bundle?, showFlags: Int) {
+        super.onPrepareShow(args, showFlags)
+        setUiEnabled(true)
+        configureSessionWindow()
+    }
 
+    private fun configureSessionWindow() {
         runCatching {
             window?.window?.apply {
+                setLayout(
+                    WindowManager.LayoutParams.MATCH_PARENT,
+                    WindowManager.LayoutParams.MATCH_PARENT
+                )
+                setGravity(Gravity.FILL)
+                setDimAmount(0f)
                 setBackgroundDrawableResource(android.R.color.transparent)
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(this, false)
-                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setFormat(PixelFormat.TRANSLUCENT)
+                @Suppress("DEPRECATION")
+                setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                val lp = attributes
+                lp.width = WindowManager.LayoutParams.MATCH_PARENT
+                lp.height = WindowManager.LayoutParams.MATCH_PARENT
+                lp.gravity = Gravity.FILL
+                lp.format = PixelFormat.TRANSLUCENT
+                lp.layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                attributes = lp
+                addFlags(
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                        WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS or
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                )
+                clearFlags(
+                    WindowManager.LayoutParams.FLAG_DIM_BEHIND or
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                )
+                WindowCompat.setDecorFitsSystemWindows(this, false)
+                viewTreeOwner.attachTo(decorView)
             }
+        }.onFailure { err ->
+            McpState.appendLog("Assistant window setup fallback: ${err.javaClass.simpleName}")
         }
+    }
+
+    override fun onShow(args: Bundle?, showFlags: Int) {
+        super.onShow(args, showFlags)
+        setUiEnabled(true)
+        JarvisPolicy.wake(appCtx)
+        McpState.setAssistantSheetVisible(true)
+        McpState.appendLog("Default assistant gesture triggered (flags=$showFlags)")
+        viewTreeOwner.moveToResumed()
+        configureSessionWindow()
 
         val micGranted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.RECORD_AUDIO
+            appCtx, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        val aiConsent = AgentPrefs.isAiConsentAccepted(context)
+        val aiConsent = AgentPrefs.isAiConsentAccepted(appCtx)
 
+        sheetBounds = null
+        touchableRegions = emptyList()
+        startedMicInSession = false
         uiState.value = uiState.value.copy(
             visible = true,
             micGranted = micGranted,
             aiConsentAccepted = aiConsent,
+            isResearching = false,
+            researchProgressLabel = "",
             caption = if (micGranted && aiConsent) "শুনছি… কিছু বলুন বা ওয়েবসাইট রিসার্চ লিখুন" else McpState.caption.value
         )
+
+        rootContainer?.let { root ->
+            root.visibility = View.VISIBLE
+            root.post {
+                root.requestLayout()
+                runCatching { window?.window?.decorView?.requestLayout() }
+            }
+        }
 
         startObservingSharedState()
 
@@ -285,9 +444,11 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
             rootContainer?.post {
                 if (McpState.assistantSheetVisible.value && !startedMicInSession) {
                     runCatching {
-                        val (_, engine) = VoiceAssistantEngine.getShared(context)
+                        val (_, engine) = VoiceAssistantEngine.getShared(appCtx)
                         engine.startListeningFromOverlay()
                         startedMicInSession = true
+                    }.onFailure { err ->
+                        McpState.appendLog("Assistant mic auto-start deferred: ${err.javaClass.simpleName}")
                     }
                 }
             }
@@ -306,6 +467,14 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
     }
 
     override fun onBackPressed() {
+        if (viewTreeOwner.onBackPressedDispatcher.hasEnabledCallbacks()) {
+            viewTreeOwner.onBackPressedDispatcher.onBackPressed()
+            return
+        }
+        handleSessionBackFallback()
+    }
+
+    private fun handleSessionBackFallback() {
         if (uiState.value.researchResult != null || uiState.value.isResearching) {
             clearResearchResult()
             return
@@ -324,14 +493,36 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
     internal fun updateSheetBounds(rect: Rect) {
         if (rect.isEmpty || rect == sheetBounds) return
         sheetBounds = Rect(rect)
-        rootContainer?.requestLayout()
+        rootContainer?.let { root ->
+            root.post {
+                root.requestLayout()
+                runCatching { window?.window?.decorView?.requestLayout() }
+            }
+        }
     }
 
-    internal fun currentTouchableRect(): Rect = computeTouchableInsetsRect(
-        sheetBounds = sheetBounds,
-        rootWidth = rootContainer?.width ?: 0,
-        rootHeight = rootContainer?.height ?: 0
-    )
+    internal fun updateTouchableRegions(rects: List<Rect>) {
+        val clean = sanitizeTouchableRegions(rects)
+        if (clean == touchableRegions) return
+        touchableRegions = clean
+        rootContainer?.let { root ->
+            root.post {
+                root.requestLayout()
+                runCatching { window?.window?.decorView?.requestLayout() }
+            }
+        }
+    }
+
+    internal fun currentTouchableRegions(): List<Rect> = touchableRegions.map { Rect(it) }
+
+    internal fun currentTouchableRect(): Rect {
+        val decor = runCatching { window?.window?.decorView }.getOrNull()
+        return computeTouchableInsetsRect(
+            sheetBounds = sheetBounds,
+            rootWidth = rootContainer?.width?.takeIf { it > 0 } ?: decor?.width ?: 0,
+            rootHeight = rootContainer?.height?.takeIf { it > 0 } ?: decor?.height ?: 0
+        )
+    }
 
     private fun startObservingSharedState() {
         stateSyncJob?.cancel()
@@ -378,16 +569,16 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
 
     private fun toggleMicrophoneInSession() {
         val micGranted = ContextCompat.checkSelfPermission(
-            context, Manifest.permission.RECORD_AUDIO
+            appCtx, Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        val aiConsent = AgentPrefs.isAiConsentAccepted(context)
+        val aiConsent = AgentPrefs.isAiConsentAccepted(appCtx)
         uiState.value = uiState.value.copy(micGranted = micGranted, aiConsentAccepted = aiConsent)
         if (!micGranted || !aiConsent) {
             openMainActivityExplicitly()
             return
         }
         runCatching {
-            val (_, engine) = VoiceAssistantEngine.getShared(context)
+            val (_, engine) = VoiceAssistantEngine.getShared(appCtx)
             if (uiState.value.isListening) {
                 engine.stopListening()
                 startedMicInSession = false
@@ -402,6 +593,32 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         val query = rawQuery.trim()
         if (query.isEmpty()) return
 
+        val lower = query.lowercase()
+        val explicitScreenCue = lower.contains("স্ক্রিন") || lower.contains("এখানে কী") ||
+            lower.contains("এই ফর্ম") || lower.contains("এই বাটন") || lower.contains("রিপ্লাই") ||
+            lower.contains("on my screen") || lower.contains("this screen") || lower.contains("fill this form")
+
+        if (ai.skydive.agent.vision.ScreenShareManager.isSharing() && explicitScreenCue) {
+            commandJob?.cancel()
+            commandJob = sessionScope.launch {
+                val (_, engine) = VoiceAssistantEngine.getShared(appCtx)
+                uiState.value = uiState.value.copy(caption = "স্ক্রিন বিশ্লেষণ করছি…")
+                val decision = ai.skydive.agent.vision.ScreenShareManager.analyzeAndAct(
+                    context = appCtx,
+                    userPrompt = query,
+                    executeAction = true,
+                    onSpeakBrief = { msg ->
+                        uiState.value = uiState.value.copy(caption = msg)
+                        engine.speak(msg, fastLocal = false)
+                    }
+                )
+                if (decision == null) {
+                    runDeviceOrAssistantCommand(query)
+                }
+            }
+            return
+        }
+
         if (SkydiveWebResearchEngine.isWebResearchQuery(query) || BriefingRequest.parse(query) != null) {
             runWebResearchInSession(query)
         } else {
@@ -412,7 +629,7 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
     private fun runWebResearchInSession(query: String) {
         researchJob?.cancel()
         commandJob?.cancel()
-        runCatching { VoiceAssistantEngine.getShared(context).second.bargeIn() }
+        runCatching { VoiceAssistantEngine.getShared(appCtx).second.bargeIn() }
 
         researchJob = sessionScope.launch {
             uiState.value = uiState.value.copy(
@@ -421,7 +638,7 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
                 caption = query
             )
             val result = SkydiveWebResearchEngine.researchForSkydive(
-                context = context,
+                context = appCtx,
                 rawQuery = query,
                 onProgress = { label ->
                     uiState.value = uiState.value.copy(researchProgressLabel = label)
@@ -445,9 +662,9 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         commandJob?.cancel()
         researchJob?.cancel()
         commandJob = sessionScope.launch(Dispatchers.IO) {
-            val (backend, engine) = VoiceAssistantEngine.getShared(context)
+            val (backend, engine) = VoiceAssistantEngine.getShared(appCtx)
             JarvisCommandRouter.handle(
-                context = context,
+                context = appCtx,
                 backend = backend,
                 rawText = query,
                 source = "assistant",
@@ -463,13 +680,13 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
 
     private fun speakSummaryInSession(text: String) {
         runCatching {
-            VoiceAssistantEngine.getShared(context).second.speak(text, fastLocal = false)
+            VoiceAssistantEngine.getShared(appCtx).second.speak(text, fastLocal = false)
         }
     }
 
     private fun stopSpeechInSession() {
         runCatching {
-            VoiceAssistantEngine.getShared(context).second.bargeIn()
+            VoiceAssistantEngine.getShared(appCtx).second.bargeIn()
         }
     }
 
@@ -483,14 +700,14 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
     }
 
     private fun openMainActivityExplicitly() {
-        val intent = Intent(context, MainActivity::class.java).apply {
+        val intent = Intent(appCtx, MainActivity::class.java).apply {
             action = Intent.ACTION_ASSIST
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
                 Intent.FLAG_ACTIVITY_CLEAR_TOP or
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         VoiceLaunch.authorize(intent)
-        runCatching { context.startActivity(intent) }
+        runCatching { appCtx.startActivity(intent) }
         dismissSession()
     }
 
@@ -511,9 +728,10 @@ class JarvisVoiceInteractionSession(context: Context) : VoiceInteractionSession(
         dossierSyncJob?.cancel()
         dossierSyncJob = null
         McpState.setAssistantSheetVisible(false)
-        if (startedMicInSession && !McpState.isInLiveCall.value) {
-            startedMicInSession = false
-            runCatching { VoiceAssistantEngine.getShared(context).second.stopListening() }
+        val shouldStopMic = startedMicInSession && !McpState.isInLiveCall.value
+        startedMicInSession = false
+        if (shouldStopMic) {
+            runCatching { VoiceAssistantEngine.getShared(appCtx).second.stopListening() }
         }
     }
 }

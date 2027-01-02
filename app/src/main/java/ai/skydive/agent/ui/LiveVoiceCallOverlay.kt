@@ -109,9 +109,15 @@ fun LiveVoiceCallOverlay(
     }
     val audioAmplitude = if (isMuted) 0f else (level?.value ?: 0f).coerceIn(0f, 1f)
 
+    val gfModeActive by McpState.gfModeActive.collectAsState()
+    val gfMoodState by McpState.gfMoodState.collectAsState()
+
     val primaryColor by animateColorAsState(
         targetValue = when {
             isMuted -> Color(0xFFF59E0B)
+            gfModeActive && (gfMoodState.mood == ai.skydive.agent.core.MousumiGfMood.ANGRY ||
+                gfMoodState.mood == ai.skydive.agent.core.MousumiGfMood.PUNISHING) -> Color(0xFFFF3366)
+            gfModeActive -> Color(0xFFFF4DA6)
             orbState == VoiceOrbState.SPEAKING -> AuraNeonTokens.NeonCyan
             orbState == VoiceOrbState.LISTENING -> Color(0xFF34D399)
             orbState == VoiceOrbState.THINKING -> AuraNeonTokens.NeonMagenta
@@ -175,13 +181,19 @@ fun LiveVoiceCallOverlay(
                                 modifier = Modifier
                                     .size(7.dp)
                                     .clip(CircleShape)
-                                    .background(if (isMuted) Color(0xFFF59E0B) else Color(0xFF34D399))
+                                    .background(
+                                        when {
+                                            isMuted -> Color(0xFFF59E0B)
+                                            gfModeActive -> Color(0xFFFF4DA6)
+                                            else -> Color(0xFF34D399)
+                                        }
+                                    )
                             )
                             Text(
-                                text = "Deepx",
+                                text = if (gfModeActive) "Mousumi ♥ GF" else "Mousumi",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White.copy(alpha = 0.90f)
+                                color = Color.White.copy(alpha = 0.94f)
                             )
                             LiveTimer(callStartedAtMs)
                         }
@@ -287,6 +299,37 @@ fun LiveVoiceCallOverlay(
                 } else if (brief != null) {
                     ai.skydive.agent.overlay.BriefingPanel(brief, true, Modifier.fillMaxWidth().weight(1f))
                 } else {
+                    if (gfModeActive) {
+                        LiquidGlassSurface(
+                            shape = RoundedCornerShape(999.dp),
+                            shadowElevation = 6.dp,
+                            darkMode = true,
+                            tintColor = primaryColor.copy(alpha = 0.18f),
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Anup Sona ♥ ${gfMoodState.mood.labelBn}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                if (gfMoodState.activePunishment.isNotBlank()) {
+                                    Text(
+                                        text = "· শাস্তি: ${gfMoodState.activePunishment} (${gfMoodState.punishmentRemaining})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFFFB4C8),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                     TaskProgress()
 
                     AuraInteractiveHudStage(

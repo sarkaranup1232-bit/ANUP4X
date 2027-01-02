@@ -2,11 +2,18 @@ package ai.skydive.agent.assistant
 
 import ai.skydive.agent.brain.BriefSource
 import ai.skydive.agent.brain.RichExplanationHub
+import ai.skydive.agent.core.MousumiGfMood
+import ai.skydive.agent.core.MousumiGfPersonaEngine
 import ai.skydive.agent.holo.SkydivePhotoItem
 import ai.skydive.agent.holo.SkydiveWebResearchEngine
 import ai.skydive.agent.holo.SkydiveWebResearchResult
+import ai.skydive.agent.service.McpState
 import ai.skydive.agent.service.VoiceOrbState
 import ai.skydive.agent.ui.AuraNeonTokens
+import ai.skydive.agent.ui.FeatheredBorderLight
+import ai.skydive.agent.ui.LiquidGlassWaveformPill
+import ai.skydive.agent.ui.MayaGlassOrbHero
+import ai.skydive.agent.ui.NeonBorderPalette
 import ai.skydive.agent.ui.WingedVisorTokens
 import ai.skydive.agent.ui.auraNeonCardHalo
 import ai.skydive.agent.ui.theme.SkydiveTheme
@@ -14,6 +21,7 @@ import ai.skydive.agent.ui.theme.SpaceMonoLabelFamily
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -48,6 +56,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -57,6 +66,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Launch
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -82,6 +93,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -138,7 +151,8 @@ fun SkydiveAssistantOverlayRoot(
     onSpeakSummary: (String) -> Unit,
     onStopSpeech: () -> Unit,
     onClearResearch: () -> Unit,
-    onSheetBoundsPx: (android.graphics.Rect) -> Unit
+    onSheetBoundsPx: (android.graphics.Rect) -> Unit,
+    onTouchableRegionsPx: (List<android.graphics.Rect>) -> Unit = {}
 ) {
     SkydiveTheme(
         themePreference = "dark",
@@ -147,12 +161,50 @@ fun SkydiveAssistantOverlayRoot(
         darkTheme = true
     ) {
         val context = LocalContext.current
+        val gfModeActive by McpState.gfModeActive.collectAsState()
+        val gfMoodState by McpState.gfMoodState.collectAsState()
+        val screenShareActive by McpState.screenShareActive.collectAsState()
+        val borderLightEnabled by McpState.borderLightEnabled.collectAsState()
+        val speakAmplitude by McpState.speakAmplitude.collectAsState()
+        val gfAccent = when (gfMoodState.mood) {
+            MousumiGfMood.ANGRY, MousumiGfMood.PUNISHING -> Color(0xFFFF2E63)
+            MousumiGfMood.JEALOUS -> Color(0xFFFF5E3A)
+            else -> Color(0xFFFF4DA6)
+        }
+        val sheetGlowColor = if (gfModeActive) gfAccent else AuraNeonTokens.NeonCyan
         var queryDraft by remember { mutableStateOf("") }
+        var drawerExpanded by remember { mutableStateOf(false) }
         var selectedPhotoIdx by remember(state.researchResult?.id) { mutableIntStateOf(0) }
         var zoomedPhoto by remember(state.researchResult?.id) { mutableStateOf<SkydivePhotoItem?>(null) }
 
-        BackHandler(enabled = zoomedPhoto != null) {
-            zoomedPhoto = null
+        val showExpandedSheet = drawerExpanded ||
+            state.isResearching ||
+            state.researchResult != null ||
+            !state.micGranted ||
+            !state.aiConsentAccepted ||
+            queryDraft.isNotBlank()
+
+        var closeRect by remember { mutableStateOf<android.graphics.Rect?>(null) }
+        var orbRect by remember { mutableStateOf<android.graphics.Rect?>(null) }
+        var dockRect by remember { mutableStateOf<android.graphics.Rect?>(null) }
+        val publishRegions: () -> Unit = {
+            if (!showExpandedSheet) {
+                onTouchableRegionsPx(listOfNotNull(closeRect, orbRect, dockRect))
+            }
+        }
+        LaunchedEffect(state.visible, showExpandedSheet) {
+            if (state.visible && !showExpandedSheet) {
+                publishRegions()
+            }
+        }
+
+        if (LocalOnBackPressedDispatcherOwner.current != null) {
+            BackHandler(enabled = zoomedPhoto != null || drawerExpanded) {
+                when {
+                    zoomedPhoto != null -> zoomedPhoto = null
+                    drawerExpanded -> drawerExpanded = false
+                }
+            }
         }
 
         val submitCurrent: () -> Unit = {
@@ -163,15 +215,162 @@ fun SkydiveAssistantOverlayRoot(
             }
         }
 
+        val toggleScreenShare: () -> Unit = {
+            if (ai.skydive.agent.vision.ScreenShareManager.isSharing()) {
+                ai.skydive.agent.vision.ScreenShareManager.stopSharing(context)
+            } else {
+                ai.skydive.agent.vision.ScreenShareManager.requestConsentFromOverlay(context)
+            }
+        }
+
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Transparent),
             contentAlignment = Alignment.BottomCenter
         ) {
+            if (state.visible && borderLightEnabled) {
+                FeatheredBorderLight(
+                    enabled = true,
+                    orbState = state.orbState,
+                    speakAmplitude = speakAmplitude,
+                    screenShareActive = screenShareActive
+                )
+            }
+
+            // Iconic transparent floating Maya / Mousumi Default Assistant experience (matches reference!)
+            if (state.visible && !showExpandedSheet) {
+                // Top-right frosted glass circular close button (48dp touch target)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 14.dp, end = 16.dp)
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInWindow()
+                            closeRect = android.graphics.Rect(
+                                b.left.roundToInt(), b.top.roundToInt(),
+                                b.right.roundToInt(), b.bottom.roundToInt()
+                            )
+                            publishRegions()
+                        }
+                        .minimumInteractiveComponentSize()
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(NeonBorderPalette.GlassBase.copy(alpha = 0.72f))
+                        .border(1.2.dp, Color.White.copy(alpha = 0.45f), CircleShape)
+                        .clickable(onClick = onDismiss)
+                        .testTag("assistant_floating_close")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close assistant",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                // Centered luminous Glass Orb Mascot with counter-rotating cyan/violet/gold orbital rings
+                MayaGlassOrbHero(
+                    orbState = state.orbState,
+                    speakAmplitude = speakAmplitude,
+                    screenShareActive = screenShareActive,
+                    onClick = onToggleMic,
+                    orbSize = 186.dp,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(bottom = 52.dp)
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInWindow()
+                            orbRect = android.graphics.Rect(
+                                b.left.roundToInt(), b.top.roundToInt(),
+                                b.right.roundToInt(), b.bottom.roundToInt()
+                            )
+                            publishRegions()
+                        }
+                )
+
+                // Bottom Liquid Glass Waveform Pill + compact caption / action row
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .widthIn(max = 520.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .onGloballyPositioned { coords ->
+                            val b = coords.boundsInWindow()
+                            val r = android.graphics.Rect(
+                                b.left.roundToInt(), b.top.roundToInt(),
+                                b.right.roundToInt(), b.bottom.roundToInt()
+                            )
+                            dockRect = r
+                            onSheetBoundsPx(r)
+                            publishRegions()
+                        }
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (screenShareActive) NeonBorderPalette.Magenta.copy(alpha = 0.28f) else NeonBorderPalette.GlassBase,
+                            border = BorderStroke(
+                                1.dp,
+                                if (screenShareActive) NeonBorderPalette.Magenta else NeonBorderPalette.Cyan.copy(alpha = 0.55f)
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(onClick = toggleScreenShare)
+                                .testTag("assistant_floating_share_chip")
+                        ) {
+                            Text(
+                                text = if (screenShareActive) "Sharing Screen • Tap to Stop" else "Live Vision",
+                                color = if (screenShareActive) NeonBorderPalette.WarmGold else Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = NeonBorderPalette.GlassBase,
+                            border = BorderStroke(1.dp, NeonBorderPalette.Violet.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable { drawerExpanded = true }
+                                .testTag("assistant_floating_type_chip")
+                        ) {
+                            Text(
+                                text = "Type / Web",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
+
+                    LiquidGlassWaveformPill(
+                        isListening = state.isListening,
+                        isSpeaking = state.isSpeaking,
+                        amplitude = if (state.isSpeaking) speakAmplitude else (state.micRms / 12f).coerceIn(0f, 1f),
+                        screenShareActive = screenShareActive,
+                        onToggleScreenShare = toggleScreenShare,
+                        onToggleMic = onToggleMic,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+
             val sheetMaxHeight = (maxHeight * 0.80f).coerceAtLeast(280.dp)
             AnimatedVisibility(
-                visible = state.visible,
+                visible = state.visible && showExpandedSheet,
                 enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(tween(180)),
                 exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(tween(140))
             ) {
@@ -181,13 +380,21 @@ fun SkydiveAssistantOverlayRoot(
                     shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp, bottomStart = 24.dp, bottomEnd = 24.dp),
                     color = Color.Transparent,
                     border = BorderStroke(
-                        width = 1.2.dp,
+                        width = 1.3.dp,
                         brush = Brush.verticalGradient(
-                            colors = listOf(
-                                WingedVisorTokens.SpecularIceRim.copy(alpha = 0.55f),
-                                AuraNeonTokens.NeonCyan.copy(alpha = 0.35f),
-                                AuraNeonTokens.GlassBorderBlue.copy(alpha = 0.45f)
-                            )
+                            colors = if (gfModeActive) {
+                                listOf(
+                                    gfAccent.copy(alpha = 0.82f),
+                                    Color(0xFF8B5CF6).copy(alpha = 0.55f),
+                                    Color(0xFF22D3EE).copy(alpha = 0.42f)
+                                )
+                            } else {
+                                listOf(
+                                    WingedVisorTokens.SpecularIceRim.copy(alpha = 0.55f),
+                                    AuraNeonTokens.NeonCyan.copy(alpha = 0.35f),
+                                    AuraNeonTokens.GlassBorderBlue.copy(alpha = 0.45f)
+                                )
+                            }
                         )
                     ),
                     shadowElevation = 20.dp,
@@ -200,19 +407,19 @@ fun SkydiveAssistantOverlayRoot(
                         .imePadding()
                         .auraNeonCardHalo(
                             cornerRadius = 26.dp,
-                            glowColor = AuraNeonTokens.NeonCyan,
-                            active = state.isListening || state.isResearching
+                            glowColor = sheetGlowColor,
+                            active = gfModeActive || state.isListening || state.isResearching
                         )
                         .onGloballyPositioned { coords ->
                             val b = coords.boundsInWindow()
-                            onSheetBoundsPx(
-                                android.graphics.Rect(
-                                    b.left.roundToInt(),
-                                    b.top.roundToInt(),
-                                    b.right.roundToInt(),
-                                    b.bottom.roundToInt()
-                                )
+                            val r = android.graphics.Rect(
+                                b.left.roundToInt(),
+                                b.top.roundToInt(),
+                                b.right.roundToInt(),
+                                b.bottom.roundToInt()
                             )
+                            onSheetBoundsPx(r)
+                            onTouchableRegionsPx(listOf(r))
                         }
                         .testTag("assistant_sheet_root")
                 ) {
@@ -221,11 +428,19 @@ fun SkydiveAssistantOverlayRoot(
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    colors = listOf(
-                                        WingedVisorTokens.MidnightSapphire.copy(alpha = 0.96f),
-                                        WingedVisorTokens.DeepCockpit.copy(alpha = 0.97f),
-                                        WingedVisorTokens.ObsidianVisor.copy(alpha = 0.98f)
-                                    )
+                                    colors = if (gfModeActive) {
+                                        listOf(
+                                            Color(0xFF1D092B).copy(alpha = 0.96f),
+                                            Color(0xFF120722).copy(alpha = 0.97f),
+                                            Color(0xFF090514).copy(alpha = 0.98f)
+                                        )
+                                    } else {
+                                        listOf(
+                                            WingedVisorTokens.MidnightSapphire.copy(alpha = 0.96f),
+                                            WingedVisorTokens.DeepCockpit.copy(alpha = 0.97f),
+                                            WingedVisorTokens.ObsidianVisor.copy(alpha = 0.98f)
+                                        )
+                                    }
                                 )
                             )
                             .padding(horizontal = 16.dp, vertical = 10.dp),
@@ -262,6 +477,9 @@ fun SkydiveAssistantOverlayRoot(
 
                         AssistantHeaderRow(
                             state = state,
+                            gfModeActive = gfModeActive,
+                            gfAccent = gfAccent,
+                            gfMoodLabel = gfMoodState.mood.labelBn,
                             onToggleMic = onToggleMic,
                             onOpenFullApp = onOpenFullApp,
                             onDismiss = onDismiss
@@ -328,6 +546,14 @@ fun SkydiveAssistantOverlayRoot(
                         AssistantQuickChipsRow(
                             isSpeaking = state.isSpeaking,
                             hasResult = state.researchResult?.isSuccess == true,
+                            screenShareActive = screenShareActive,
+                            onToggleScreenShare = {
+                                if (ai.skydive.agent.vision.ScreenShareManager.isSharing()) {
+                                    ai.skydive.agent.vision.ScreenShareManager.stopSharing(context)
+                                } else {
+                                    ai.skydive.agent.vision.ScreenShareManager.requestConsentFromOverlay(context)
+                                }
+                            },
                             onWebResearchShortcut = {
                                 if (queryDraft.isBlank()) {
                                     queryDraft = "রিসার্চ "
@@ -411,6 +637,9 @@ fun SkydiveAssistantOverlayRoot(
 @Composable
 private fun AssistantHeaderRow(
     state: SkydiveAssistantSheetState,
+    gfModeActive: Boolean,
+    gfAccent: Color,
+    gfMoodLabel: String,
     onToggleMic: () -> Unit,
     onOpenFullApp: () -> Unit,
     onDismiss: () -> Unit
@@ -426,6 +655,7 @@ private fun AssistantHeaderRow(
         label = "pulse"
     )
     val statusColor = when {
+        gfModeActive -> gfAccent
         state.isResearching -> AuraNeonTokens.NeonCyan
         state.isListening || state.orbState == VoiceOrbState.LISTENING -> WingedVisorTokens.ListeningEmerald
         state.isSpeaking || state.orbState == VoiceOrbState.SPEAKING -> WingedVisorTokens.SpeakingSkyCyan
@@ -433,10 +663,12 @@ private fun AssistantHeaderRow(
         else -> AuraNeonTokens.NeonCyan
     }
     val statusTitle = when {
-        state.isResearching -> "SKYDIVE // WEB RESEARCH"
-        state.isListening -> "SKYDIVE // LISTENING"
-        state.isSpeaking -> "SKYDIVE // SPEAKING"
-        else -> "SKYDIVE // ASSISTANT"
+        gfModeActive && state.isResearching -> "MOUSUMI ♥ GF · RESEARCH"
+        gfModeActive -> "MOUSUMI ♥ GF · $gfMoodLabel"
+        state.isResearching -> "MOUSUMI // WEB RESEARCH"
+        state.isListening -> "MOUSUMI // LISTENING"
+        state.isSpeaking -> "MOUSUMI // SPEAKING"
+        else -> "MOUSUMI // ASSISTANT"
     }
 
     Row(
@@ -474,7 +706,10 @@ private fun AssistantHeaderRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                text = state.caption.ifBlank { "হোম স্ক্রিনের ওপর স্কাইডাইভ অ্যাসিস্ট্যান্ট প্রস্তুত" },
+                text = state.caption.ifBlank {
+                    if (gfModeActive) "Anup Sona, তোমার মৌসুমি এখানেই আছে (Dev: Anup H4X)"
+                    else "হোম স্ক্রিনের ওপর মৌসুমি অ্যাসিস্ট্যান্ট প্রস্তুত"
+                },
                 color = WingedVisorTokens.DarkPrimaryInk,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 2,
@@ -488,7 +723,7 @@ private fun AssistantHeaderRow(
         ) {
             Icon(
                 imageVector = Icons.AutoMirrored.Rounded.Launch,
-                contentDescription = "Open full Deepx app",
+                contentDescription = "Open full Mousumi app",
                 tint = WingedVisorTokens.DarkSecondaryInk
             )
         }
@@ -786,6 +1021,40 @@ private fun SkydiveResearchResultCard(
                             }
                         }
                         if (readyPhotos.size > 1) {
+                            IconButton(
+                                onClick = {
+                                    val prev = if (safeIdx > 0) safeIdx - 1 else readyPhotos.lastIndex
+                                    onSelectPhoto(prev)
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterStart)
+                                    .padding(4.dp)
+                                    .background(WingedVisorTokens.ObsidianVisor.copy(alpha = 0.68f), CircleShape)
+                                    .testTag("assistant_photo_prev_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                    contentDescription = "Previous photo",
+                                    tint = WingedVisorTokens.DarkPrimaryInk
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    val next = if (safeIdx < readyPhotos.lastIndex) safeIdx + 1 else 0
+                                    onSelectPhoto(next)
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(4.dp)
+                                    .background(WingedVisorTokens.ObsidianVisor.copy(alpha = 0.68f), CircleShape)
+                                    .testTag("assistant_photo_next_btn")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = "Next photo",
+                                    tint = WingedVisorTokens.DarkPrimaryInk
+                                )
+                            }
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = WingedVisorTokens.ObsidianVisor.copy(alpha = 0.78f),
@@ -827,6 +1096,7 @@ private fun SkydiveResearchResultCard(
                                             shape = RoundedCornerShape(10.dp)
                                         )
                                         .clickable { onSelectPhoto(idx) }
+                                        .testTag("assistant_photo_thumb_$idx")
                                 ) {
                                     Image(
                                         bitmap = thumb.asImageBitmap(),
@@ -994,6 +1264,8 @@ private fun SkydiveResearchResultCard(
 private fun AssistantQuickChipsRow(
     isSpeaking: Boolean,
     hasResult: Boolean,
+    screenShareActive: Boolean,
+    onToggleScreenShare: () -> Unit,
     onWebResearchShortcut: () -> Unit,
     onTrendingResearch: () -> Unit,
     onStopSpeech: () -> Unit
@@ -1004,6 +1276,35 @@ private fun AssistantQuickChipsRow(
             .horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (screenShareActive) NeonBorderPalette.Magenta.copy(alpha = 0.24f) else NeonBorderPalette.Violet.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, if (screenShareActive) NeonBorderPalette.Magenta else NeonBorderPalette.Violet.copy(alpha = 0.72f)),
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable(onClick = onToggleScreenShare)
+                .testTag("assistant_screen_share_chip")
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Public,
+                    contentDescription = null,
+                    tint = if (screenShareActive) NeonBorderPalette.WarmGold else NeonBorderPalette.Violet,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = if (screenShareActive) "Sharing Screen • Stop" else "Screen Share / Vision",
+                    color = if (screenShareActive) NeonBorderPalette.WarmGold else Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+
         Surface(
             shape = RoundedCornerShape(999.dp),
             color = AuraNeonTokens.NeonCyan.copy(alpha = 0.14f),

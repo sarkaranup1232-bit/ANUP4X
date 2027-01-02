@@ -2,6 +2,7 @@ package ai.skydive.agent.core
 
 import android.content.Context
 import ai.skydive.agent.brain.LiveTemporalContext
+import ai.skydive.agent.service.McpState
 import java.util.Locale
 
 enum class RelationshipBond(val wire: String, val label: String, val guidance: String) {
@@ -156,19 +157,32 @@ object CompanionPersonaEngine {
         vaultDigest: String = "",
         liveScreenContext: String = ""
     ): String {
+        val effectiveUserName = userName.takeIf { it.isNotBlank() && !it.equals("Lucky", ignoreCase = true) }
+            ?: AgentPrefs.getUserDisplayOrDefaultName(context)
+        if (McpState.gfModeActive.value || AgentPrefs.isGfModeActive(context)) {
+            val gfBlock = MousumiGfPersonaEngine.buildGfLiveSystemPrompt(
+                context = context,
+                userName = effectiveUserName,
+                vaultDigest = vaultDigest,
+                liveScreenContext = liveScreenContext
+            )
+            return gfBlock + "\n\nKeep device tool calls accurate and immediate when Anup Sona asks to open apps, make calls, search, or control the screen."
+        }
         val ownerRole = AgentPrefs.getOwnerRole(context)
         val customStyle = AgentPrefs.getCustomInstructions(context)
         val langPref = AgentPrefs.getVoiceLanguage(context)
         val liveClock = LiveTemporalContext.buildLiveTimeSnapshot()
-        val who = if (userName.isNotBlank()) "You are talking directly with $userName." else ""
+        val who = "You are Mousumi (built by app developer ${MousumiGfPersonaEngine.DEVELOPER_NAME}), talking directly with $effectiveUserName. Address him warmly as $effectiveUserName when natural (never 'Lucky')."
 
         val langRule = when (langPref) {
+            VoiceLanguagePref.BN_IN ->
+                "SPEAK FLUENTLY IN NATURAL EVERYDAY BENGALI. Respond immediately without hesitation, and if the user intentionally switches to Hindi, English, or any other language, mirror them smoothly."
             VoiceLanguagePref.HI_IN ->
                 "SPEAK FLUENTLY IN NATURAL EVERYDAY HINDI / HINGLISH. If the user intentionally switches to Nepali, English, or any other language, mirror them smoothly and accurately."
             VoiceLanguagePref.EN_IN ->
                 "SPEAK FLUENTLY IN WARM, NATURAL ENGLISH. If the user switches to Nepali, Hindi, or any other language, mirror their exact language naturally."
             VoiceLanguagePref.AUTO ->
-                "UNIVERSAL POLYGLOT FLUENCY: Instantly detect and reply natively in the EXACT language requested or spoken — Hindi, Hinglish, Urdu, Bengali (Bangladeshi/Indian), Nepali, English, Tamil, Telugu, Marathi, Gujarati, Punjabi, Spanish, Japanese, Korean, French, Arabic, or any world language. Switch mid-task or mid-page immediately on the very first word with zero lag, zero apology, and zero recap."
+                "UNIVERSAL POLYGLOT FLUENCY: Instantly detect and reply natively in the EXACT language requested or spoken — Bengali (Bangladeshi/Indian), Hindi, Hinglish, Urdu, Nepali, English, Tamil, Telugu, Marathi, Gujarati, Punjabi, Spanish, Japanese, Korean, French, Arabic, or any world language. Switch mid-task or mid-page immediately on the very first word with zero lag, zero apology, and zero recap."
         }
 
         val profileBlock = buildString {

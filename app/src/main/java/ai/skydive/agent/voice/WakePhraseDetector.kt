@@ -33,18 +33,19 @@ object WakePhraseDetector {
      */
     private val NAMES: List<String> = listOf(
         // English / Latin
+        "mousumi", "mousumee", "mousmi", "mausumi",
         "jarvis", "jarviss",
         "deepxjarvis", "deepx", "deep x", "deep-x", "deep x jarvis",
         // Hindi (Devanagari)
-        "जार्विस", "जर्विस", "डीपएक्स", "दीपएक्स",
+        "मौसुमी", "मौसमी", "जार्विस", "जर्विस", "डीपएक्स", "दीपएक्स",
         // Bangla (Bengali)
-        "জার্ভিস", "জারভিস", "ডিপএক্স", "দীপএক্স"
+        "মৌসুমি", "মৌসুমী", "মৌসমী", "জার্ভিস", "জারভিস", "ডিপএক্স", "দীপএক্স"
     )
 
     private val FILLERS: List<String> = listOf(
-        "hey", "hi", "hello", "yo", "ok", "okay", "okey",
-        "हे", "हाय", "नमस्ते", "ओके",
-        "ওহে", "হাই", "হ্যালো", "ওকে", "আচ্ছা"
+        "hey", "hi", "hello", "yo", "ok", "okay", "okey", "oi", "oye", "sun", "suno", "amar",
+        "हे", "हाय", "नमस्ते", "ओके", "ओए", "सुनो",
+        "ওহে", "ওই", "হাই", "হ্যালো", "ওকে", "আচ্ছা", "আমার", "শোনো", "এই"
     )
 
     // A leading address word (filler) directly before the name is consumed too.

@@ -136,8 +136,11 @@ class JarvisDeepResearchEngine(
                     }
                 }.take(7)
                 ensureActive()
-                val image=if(includeImage) RichExplanationHub.fetchOgImageFromUrls(sources.map { it.second }) else null
-                val commons=if(includeImage && image==null) SourceIllustration.commons(subject) else null
+                val ogImages = if (includeImage) SourceIllustration.fetchOgImagesFromUrls(sources.map { it.second }, maxCount = 8) else emptyList()
+                val commonsList = if (includeImage && ogImages.size < 8) {
+                    SourceIllustration.commonsMultiple(subject, maxCount = (10 - ogImages.size).coerceAtLeast(2))
+                } else emptyList()
+                val allImages = (ogImages + commonsList.map { it.first }).distinct().take(10)
                 buildJsonObject {
                     put("status","ok"); put("modelUsed",model)
                     put("title",field("title",80).ifBlank { subject.take(80) })
@@ -150,9 +153,13 @@ class JarvisDeepResearchEngine(
                         .mapNotNull { it.contentOrNull?.take(230)?.let(::JsonPrimitive) }.take(4)))
                     put("sources",buildJsonArray {
                         sources.forEach { (title,uri) -> add(buildJsonObject { put("title",title); put("url",uri) }) }
-                        commons?.let { add(buildJsonObject { put("title","Image credits · Wikimedia Commons"); put("url",it.second) }) }
+                        commonsList.distinctBy { it.second }.take(3).forEachIndexed { idx, (_, url) ->
+                            val label = if (idx == 0) "Image credits · Wikimedia Commons" else "Wikimedia Commons · Photo ${idx + 1}"
+                            add(buildJsonObject { put("title",label); put("url",url) })
+                        }
                     })
-                    put("image",image ?: commons?.first.orEmpty())
+                    put("image",allImages.firstOrNull().orEmpty())
+                    put("images",JsonArray(allImages.map(::JsonPrimitive)))
                     put("suggestions",candidate["groundingMetadata"]?.jsonObject?.get("searchEntryPoint")?.jsonObject
                         ?.get("renderedContent")?.jsonPrimitive?.contentOrNull.orEmpty().take(42000))
                 }

@@ -49,7 +49,7 @@ object RichExplanationHub {
     private const val USER_AGENT = "Deepx/3.27 (Android; Personal Assistant)"
     private const val CONNECT_TIMEOUT_MS = 3000
     private const val READ_TIMEOUT_MS = 4500
-    private const val MAX_IMAGES = 4
+    private const val MAX_IMAGES = 10
 
     private val json = Json { ignoreUnknownKeys = true }
 

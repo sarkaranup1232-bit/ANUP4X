@@ -2153,15 +2153,36 @@ class PhoneAgentBackend(internal val context: Context) : McpBackend {
 
         val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val activities = pm.queryIntentActivities(launcherIntent, PackageManager.MATCH_ALL)
+            .distinctBy { it.activityInfo.packageName }
         val needle = query.trim().lowercase(Locale.US)
+        val canonicalPkg = when (needle) {
+            "youtube", "ইউটিউব", "यूट्यूब" -> "com.google.android.youtube"
+            "youtube music" -> "com.google.android.apps.youtube.music"
+            "facebook", "fb", "ফেসবুক", "फेसबुक" -> "com.facebook.katana"
+            "facebook lite" -> "com.facebook.lite"
+            "whatsapp", "হোয়াটসঅ্যাপ", "হোয়াটসঅ্যাপ", "व्हाट्सएप" -> "com.whatsapp"
+            "instagram", "insta", "ইনস্টাগ্রাম", "ইন্সটাগ্রাম", "इंस्टाग्राम" -> "com.instagram.android"
+            "messenger", "মেসেঞ্জার" -> "com.facebook.orca"
+            "chrome", "ক্রোম", "क्रोम" -> "com.android.chrome"
+            "telegram", "টেলিগ্রাম", "टेलीग्राम" -> "org.telegram.messenger"
+            "spotify", "স্পটিফাই" -> "com.spotify.music"
+            "gmail", "জিমেইল" -> "com.google.android.gm"
+            else -> null
+        }
 
-        val match = activities.distinctBy { it.activityInfo.packageName }.singleOrNull { ri ->
+        val match = (canonicalPkg?.let { targetPkg ->
+            activities.firstOrNull { it.activityInfo.packageName.equals(targetPkg, ignoreCase = true) }
+        } ?: activities.firstOrNull { ri ->
             ri.loadLabel(pm).toString().trim().lowercase(Locale.US) == needle
-        } ?: activities.distinctBy { it.activityInfo.packageName }.singleOrNull { ri ->
-            val lbl = ri.loadLabel(pm).toString().trim().lowercase(Locale.US)
-            val pkg = ri.activityInfo.packageName.lowercase(Locale.US)
-            lbl.startsWith(needle) || lbl.contains(needle) || pkg.contains(needle)
-        } ?: throw ToolError("I couldn't find an app named '$query' on your phone.", "app_not_found")
+        } ?: activities.filter { ri ->
+            ri.loadLabel(pm).toString().trim().lowercase(Locale.US).startsWith(needle)
+        }.minByOrNull { it.loadLabel(pm).toString().length }
+            ?: activities.filter { ri ->
+                val lbl = ri.loadLabel(pm).toString().trim().lowercase(Locale.US)
+                val pkg = ri.activityInfo.packageName.lowercase(Locale.US)
+                lbl.contains(needle) || pkg.contains(needle)
+            }.minByOrNull { it.loadLabel(pm).toString().length })
+            ?: throw ToolError("I couldn't find an app named '$query' on your phone.", "app_not_found")
 
         val resolvedPkg = match.activityInfo.packageName
         val resolvedLabel = match.loadLabel(pm).toString()

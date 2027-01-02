@@ -150,7 +150,7 @@ object RealtimeKnowledgeEngine {
             val reply = ai.skydive.agent.mcp.AntiGemSuperBridge.askAntiGem(
                 context, "Answer in two sentences with a supporting HTTPS source link.",
                 "[REALTIME_QUERY] Search for current facts with a supporting HTTPS source link: $cleanQuery", 7500L)
-            val urls = Regex("""https://[^\s<>]+""").findAll(reply.orEmpty()).map { it.value }.take(3).toList()
+            val urls = Regex("""https://[^\s<>]+""").findAll(reply.orEmpty()).map { it.value }.take(8).toList()
             if (reply.isNullOrBlank() || urls.isEmpty()) null else RealtimeSearchResult(true,agSource,reply.trim(),urls)
         })
         if (winner != null) return@withContext winner
@@ -329,7 +329,7 @@ object RealtimeKnowledgeEngine {
 
             val sources = cand["groundingMetadata"]?.jsonObject?.get("groundingChunks")?.jsonArray
                 ?.mapNotNull { it.jsonObject["web"]?.jsonObject?.get("uri")?.jsonPrimitive?.contentOrNull?.takeIf { it.startsWith("https://") } }
-                ?.distinct()?.take(3).orEmpty()
+                ?.distinct()?.take(8).orEmpty()
 
             if (sources.isEmpty()) return null
             GeminiModelDiscovery.groundedSuccess(apiKey,model)

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Deepx"
+rootProject.name = "Mousumi"
 include(":app")

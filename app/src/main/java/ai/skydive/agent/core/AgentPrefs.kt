@@ -101,6 +101,7 @@ object AgentPrefs {
     private const val KEY_FONT_PRESET = "ui_font_preset" // "modern", "editorial", "studio", "hud"
     private const val KEY_AURA_INTRO_SHOWN = "aura_intro_showcase_done"
     private const val KEY_APP_LAUNCH_COUNTS = "aura_app_launch_counts"
+    private const val KEY_GF_MODE_ACTIVE = "mousumi_gf_mode_active"
 
     const val DEFAULT_COLOR_PALETTE = "winged_visor"
     const val DEFAULT_FONT_PRESET = "modern"
@@ -263,8 +264,19 @@ object AgentPrefs {
     fun getUserName(context: Context): String =
         prefs(context).getString(KEY_USER_NAME, "")?.trim().orEmpty()
 
+    fun getUserDisplayOrDefaultName(context: Context): String =
+        getUserName(context).takeIf { it.isNotBlank() && !it.equals("Lucky", ignoreCase = true) }
+            ?: "Anup Sona"
+
     fun setUserName(context: Context, name: String) {
         prefs(context).edit().putString(KEY_USER_NAME, name.trim().take(40)).apply()
+    }
+
+    fun isGfModeActive(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_GF_MODE_ACTIVE, false)
+
+    fun setGfModeActive(context: Context, active: Boolean) {
+        prefs(context).edit().putBoolean(KEY_GF_MODE_ACTIVE, active).apply()
     }
 
     fun getOwnerRole(context: Context): String =

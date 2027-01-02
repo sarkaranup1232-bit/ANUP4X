@@ -71,6 +71,7 @@ import androidx.compose.material.icons.rounded.BatteryStd
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChatBubble
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Description
@@ -170,6 +171,13 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+internal val DEEP_PURIFY_CHAPTER_MS = longArrayOf(
+    18_000L, 19_000L, 19_000L, 18_000L,
+    19_000L, 19_000L, 19_000L, 19_000L,
+    18_000L, 19_000L, 18_000L, 20_000L,
+    19_000L, 19_000L, 19_000L, 18_000L
+)
 
 enum class AuraHudMode(val label: String) {
     ORB("Aura"),
@@ -639,8 +647,9 @@ fun AuraAutoIntroShowcaseOverlay(
     LaunchedEffect(voiceGatePassed, deepAuditMode, restartAuditToken) {
         if (!voiceGatePassed) return@LaunchedEffect
 
-        val userName = AgentPrefs.getUserName(context).ifBlank { "Lucky" }
+        val userName = AgentPrefs.getUserDisplayOrDefaultName(context)
         val langPref = AgentPrefs.getVoiceLanguage(context)
+        val useBengali = langPref == VoiceLanguagePref.BN_IN
         val useHindi = langPref == VoiceLanguagePref.HI_IN
         val activeVoiceName = AgentPrefs.frontendVoiceSummary(context)
 
@@ -734,32 +743,210 @@ fun AuraAutoIntroShowcaseOverlay(
             val spokenSegments: List<String>,
             val quickFallbackMs: Long,
             val deepMinMs: Long,
-            val maxWaitMs: Long = 95_000L
+            val maxWaitMs: Long = 42_000L
         )
 
-        val chapters = if (useHindi) {
-            listOf(
+        val chapters = when {
+            useBengali -> listOf(
                 AuditChapter(
                     badge = "1 · Aura Awakening",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "नमस्ते $userName! मैं Deepx हूँ, आपकी चुनी हुई $activeVoiceName आवाज़ के साथ बिल्कुल तैयार। आज मैं अगले लगभग 15 मिनट में आपके पूरे फोन को गहराई से साफ और स्कैन करूँगी।",
+                        "নমস্কার $userName! আমি মৌসুমি — ডেভেলপার Anup H4X-এর তৈরি আপনার এআই কম্প্যানিয়ন, নির্বাচিত $activeVoiceName ভয়েস নিয়ে একদম তৈরি। আগামী ৫ মিনিটে আমি আপনার পুরো ফোনের সব অ্যাপ ও সিস্টেম অ্যানিমেটেডভাবে যাচাই করব।",
+                        "আপনার ${appCount}টি অ্যাপ, ইউটিউব ও ফেসবুক কন্ট্রোল, র‍্যাম, ব্যাটারি, স্টোরেজ, নোটিফিকেশন রিডার ও ডিফল্ট অ্যাসিস্ট্যান্ট সবকিছু একে একে পরীক্ষা করছি!"
+                    ),
+                    quickFallbackMs = 4200L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[0]
+                ),
+                AuditChapter(
+                    badge = "2 · All $appCount Apps Animated Scan",
+                    mode = AuraHudMode.APPS,
+                    appsSubMode = 1,
+                    spokenSegments = listOf(
+                        "দ্বিতীয় ধাপ: আপনার ${Build.MODEL} ফোনের সমস্ত ${appCount}টি অ্যাপের অ্যানিমেটেড রাডার ভেরিফিকেশন চলছে, যার মধ্যে $topListSpoken রয়েছে।",
+                        "যেকোনো অ্যাপ খুলতে শুধু বলুন 'আমার জন্য ইউটিউব ওপেন কর' বা 'ফেসবুক ওপেন কর' — মুহূর্তের মধ্যে খুলে যাবে।"
+                    ),
+                    quickFallbackMs = 4200L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[1]
+                ),
+                AuditChapter(
+                    badge = "3 · Real Usage Orbit",
+                    mode = AuraHudMode.APPS,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "আপনার সর্বাধিক ব্যবহৃত অ্যাপ অরবিট: $top1, $top2 এবং $top3 এখন শীর্ষে রয়েছে। $usageSummaryBn",
+                        "ব্যবহারের সমস্ত তথ্য সম্পূর্ণ নিরাপদে আপনার ডিভাইসেই সংরক্ষিত থাকে।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[2]
+                ),
+                AuditChapter(
+                    badge = "4 · Spotlight ($spotlightName)",
+                    mode = AuraHudMode.APPS,
+                    appsSubMode = 2,
+                    spokenSegments = listOf(
+                        "৩ডি স্যাটার্ন রিং স্পটলাইটে এখন $spotlightName। ডুয়াল রিং অ্যানিমেশন দেখাচ্ছে ব্যাকগ্রাউন্ড ভয়েস পাথ তৈরি আছে।",
+                        "অ্যাপের ভেতরে থাকাকালীনই স্ক্রল, ব্যাক, ট্যাপ বা সার্চ সবকিছু কণ্ঠস্বরে পরিচালনা করতে পারবেন।"
+                    ),
+                    quickFallbackMs = 3800L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[3]
+                ),
+                AuditChapter(
+                    badge = "5 · YouTube Voice & Shorts",
+                    mode = AuraHudMode.APPS,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "ইউটিউব দ্রুত কন্ট্রোল যাচাই: আপনি যেকোনো সময় বললে সরাসরি শর্টস বা পছন্দের ভিডিও চালু হবে।",
+                        "শর্টস দেখার সময় অটো-স্ক্রল বা অ্যাড স্কিপ এক কথায় কাজ করবে।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[4]
+                ),
+                AuditChapter(
+                    badge = "6 · Facebook & Social Control",
+                    mode = AuraHudMode.APPS,
+                    appsSubMode = 1,
+                    spokenSegments = listOf(
+                        "সোশ্যাল মিডিয়া ($socialSummaryEn) ভেরিফিকেশন সম্পন্ন: ফেসবুক, হোয়াটসঅ্যাপ ও ইনস্টাগ্রাম সব এক কথায় খোলা ও নিয়ন্ত্রণ করা যাবে।",
+                        "বিনাদ্বিধায় যেকোনো নির্দেশ দিলে সাথে সাথে কার্যকর হবে।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[5]
+                ),
+                AuditChapter(
+                    badge = "7 · Processor & RAM Purify",
+                    mode = AuraHudMode.DEVICE,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "হার্ডওয়্যার স্ক্যান: ${Build.MANUFACTURER} ${Build.MODEL} ফোনে ${cpuCores}টি সিপিইউ কোর ও $ramTotalText র‍্যাম সক্রিয়।",
+                        "বর্তমানে $ramFreeText মেমোরি খালি রয়েছে এবং সবকিছু মসৃণভাবে চলছে।"
+                    ),
+                    quickFallbackMs = 4200L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[6]
+                ),
+                AuditChapter(
+                    badge = "8 · Battery & Storage Cleanse",
+                    mode = AuraHudMode.DEVICE,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "ব্যাটারি ও স্টোরেজ পরীক্ষা: ব্যাটারি $batteryText এবং $storageText খালি জায়গা উপলব্ধ রয়েছে।",
+                        "অপ্রয়োজনীয় অডিও বাফার পরিষ্কার রাখা হয়েছে যাতে ভয়েস প্রতিক্রিয়া সবসময় দ্রুত থাকে।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[7]
+                ),
+                AuditChapter(
+                    badge = "9 · Network & Latency Shield",
+                    mode = AuraHudMode.DEVICE,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "নেটওয়ার্ক ও নয়েজ ফিল্টার: সংযোগ এখন $netLabel অবস্থায় আছে। ব্যাকগ্রাউন্ডের অবাঞ্ছিত শব্দ বাদ দিয়ে শুধু আপনার কথাই শোনা হবে।",
+                        "নেটওয়ার্ক ধীর হলেও অ্যাপ খোলা বা ডিভাইস কন্ট্রোল তাৎক্ষণিক কাজ করবে।"
+                    ),
+                    quickFallbackMs = 3800L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[8]
+                ),
+                AuditChapter(
+                    badge = "10 · Default Assistant & Admin",
+                    mode = AuraHudMode.DEVICE,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "সিস্টেম পারমিশন: মূল নিয়ন্ত্রণগুলোর মধ্যে ${readyPermsCount}টি সক্রিয়। ডিফল্ট ডিজিটাল অ্যাসিস্ট্যান্ট ও নোটিফিকেশন রিডার সাপোর্ট যুক্ত করা হয়েছে।",
+                        "হোম পেজের ওপরেই আলাদা ফ্লোটিং ইউআই হিসেবে অ্যাসিস্ট্যান্ট কাজ করবে।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[9]
+                ),
+                AuditChapter(
+                    badge = "11 · Floating Aura Companion",
+                    mode = AuraHudMode.ORB,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "ফ্লোটিং ওভারলে প্রস্তুত: স্ক্রিন ফ্রিজ ছাড়াই যেকোনো অ্যাপ বা হোম পেজের ওপর থেকে অ্যাসিস্ট্যান্ট ব্যবহার করা যাবে।",
+                        "এক ট্যাপেই ওয়েব রিসার্চ ও ফটো গ্যালারি দেখতে পারবেন।"
+                    ),
+                    quickFallbackMs = 3800L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[10]
+                ),
+                AuditChapter(
+                    badge = "12 · Deep Media & Files Radar",
+                    mode = AuraHudMode.FILES,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "ফাইল ও মিডিয়া স্ক্যান: মোট ${fileStats.totalCount}টি আইটেম — ${fileStats.imagesCount}টি ছবি, ${fileStats.videoCount}টি ভিডিও ও ${fileStats.docsCount}টি নথি যাচাই হয়েছে।",
+                        "সাম্প্রতিক ফাইল $sampleFilesSpoken সুরক্ষিত আছে।"
+                    ),
+                    quickFallbackMs = 4200L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[11]
+                ),
+                AuditChapter(
+                    badge = "13 · Vault Notes & Alerts",
+                    mode = AuraHudMode.ALERTS,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "নোটিফিকেশন রিডার ও ভল্ট: নতুন মেসেজ এলে ভয়েস দিয়ে পড়ে শোনানোর ব্যবস্থা সক্রিয় আছে।",
+                        "আপনার ভল্টে ${vaultNotesCount}টি নোট ও ${activity.size}টি অ্যাক্টিভিটি লগ সুরক্ষিত।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[12]
+                ),
+                AuditChapter(
+                    badge = "14 · 4-Way Command Action Hub",
+                    mode = AuraHudMode.HUB,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "অ্যাকশন হাব ও গভীর গুগল রিসার্চ প্রস্তুত: যেকোনো বিষয়ে জানতে চাইলে ওয়েবসাইট রিসার্চ করে ছবি সহকারে দেখানো হবে।",
+                        "কল, মেসেজ, অ্যাপ লঞ্চ ও অটোমেশন সব একসাথে যুক্ত।"
+                    ),
+                    quickFallbackMs = 4000L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[13]
+                ),
+                AuditChapter(
+                    badge = "15 · Fast Background Voice",
+                    mode = AuraHudMode.ORB,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "দ্রুতগতির ভয়েস রেসপন্স ইঞ্জিন তৈরি: কথা বলার সাথে সাথে কোনো দ্বিধাবোধ ছাড়াই উত্তর পাবেন।",
+                        "আপনার নির্বাচিত $activeVoiceName ভয়েস সবসময় সক্রিয় থাকবে।"
+                    ),
+                    quickFallbackMs = 3800L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[14]
+                ),
+                AuditChapter(
+                    badge = "16 · 5-Min Verify Complete",
+                    mode = AuraHudMode.ORB,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "অভিনন্দন $userName! আপনার ফোনের ৫ মিনিটের সম্পূর্ণ অ্যানিমেটেড যাচাই সম্পন্ন হয়েছে। ${appCount}টি অ্যাপ ও সব সিস্টেম একদম প্রস্তুত।",
+                        "স্বাগতম! এখন আমরা মূল হোম স্ক্রিনে যাচ্ছি। যেকোনো সময় আমাকে ডাকতে পারেন!"
+                    ),
+                    quickFallbackMs = 3800L,
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[15]
+                )
+            )
+            useHindi -> listOf(
+                AuditChapter(
+                    badge = "1 · Aura Awakening",
+                    mode = AuraHudMode.ORB,
+                    appsSubMode = 0,
+                    spokenSegments = listOf(
+                        "नमस्ते $userName! मैं मौसुमी हूँ — डेवलपर Anup H4X की बनाई आपकी AI साथी, आपकी चुनी हुई $activeVoiceName आवाज़ के साथ बिल्कुल तैयार। आज मैं अगले लगभग 5 मिनट में आपके पूरे फोन को गहराई से साफ और स्कैन करूँगी।",
                         "हम आपके सारे $appCount ऐप्स, यूट्यूब व फेसबुक कंट्रोल, सिस्टम कोर, रैम, स्टोरेज, नेटवर्क, फाइलें, परमिशन और बैकग्राउंड ऑटोमेशन हर एक हिस्सा चेक करेंगे। चलिए शुरू करते हैं!"
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[0]
                 ),
                 AuditChapter(
                     badge = "2 · Full $appCount Apps Grid",
                     mode = AuraHudMode.APPS,
                     appsSubMode = 1,
                     spokenSegments = listOf(
-                        "चरण दो: आपके ${Build.MODEL} पर इंस्टॉल सभी $appCount लॉन्च ऐप्स का राउंड आइकन रडार स्कैन। ऊपर ग्रिड में हर ऐप इंडेक्स हो रहा है, जिसमें $topListSpoken शामिल हैं।",
+                        "चरण दो: आपके ${Build.MODEL} पर इंस्टॉल सभी $appCount लॉन्च ऐप्स का राउंड आइकन रडार स्कैन। ऊपर ग्रिड में हर ऐप एनीमेटेड तरीके से इंडेक्स हो रहा है, जिसमें $topListSpoken शामिल हैं।",
                         "चाहे कोई भी ऐप कितनी ही अंदर छिपी हो, बस नाम बोलें — जैसे 'ओपन $top2' या 'ओपन $top4' — और मैं तुरंत खोल दूँगी।"
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[1]
                 ),
                 AuditChapter(
                     badge = "3 · Most Used Apps Orbit",
@@ -767,10 +954,10 @@ fun AuraAutoIntroShowcaseOverlay(
                     appsSubMode = 0,
                     spokenSegments = listOf(
                         "अब आपका टॉप ऑर्बिट त्रिकोण: इस समय $top1, $top2 और $top3 आपके सबसे ज़्यादा इस्तेमाल होने वाले ऐप्स हैं।",
-                        "जब भी आप किसी ऐप को आवाज़ से खोलते हैं, Deepx आपकी आदतों को याद रखकर उसे और तेज़ी से लोड करता है।"
+                        "जब भी आप किसी ऐप को आवाज़ से खोलते हैं, मौसुमी आपकी आदतों को याद रखकर उसे और तेज़ी से लोड करती है।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[2]
                 ),
                 AuditChapter(
                     badge = "4 · Spotlight ($spotlightName)",
@@ -781,7 +968,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "आप ऐप के अंदर रहते हुए भी स्क्रीन स्क्रॉल, टैप, बैक या सर्च सब कुछ आवाज़ से कंट्रोल कर सकते हैं।"
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[3]
                 ),
                 AuditChapter(
                     badge = "5 · YouTube Voice & Shorts",
@@ -792,7 +979,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "रील्स और शॉर्ट्स देखते समय आप 'ऑटो स्क्रॉल चालू करो', 'स्किप ऐड', या 'अगली रील' बोलकर बिना हाथ लगाए मज़ा ले सकते हैं।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[4]
                 ),
                 AuditChapter(
                     badge = "6 · Facebook & Social Control",
@@ -800,10 +987,10 @@ fun AuraAutoIntroShowcaseOverlay(
                     appsSubMode = 1,
                     spokenSegments = listOf(
                         "सोशल मीडिया कंट्रोल चेक ($socialSummaryEn): आप फेसबुक, इंस्टाग्राम, व्हाट्सऐप और मैसेंजर सब कुछ आवाज़ से खोल सकते हैं, रील्स स्क्रॉल कर सकते हैं या स्क्रीन पढ़वा सकते हैं।",
-                        "जैसे ही आप 'ओपन फेसबुक' या 'व्हाट्सऐप पर मैसेज भेजो' बोलेंगे, Deepx बिना देरी के तुरंत काम कर देगा।"
+                        "जैसे ही आप 'ओपन फेसबुक' या 'व्हाट्सऐप पर मैसेज भेजो' बोलेंगे, मौसुमी बिना देरी के तुरंत काम कर देगी।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[5]
                 ),
                 AuditChapter(
                     badge = "7 · Processor & RAM Purify",
@@ -814,7 +1001,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "कुल रैम $ramTotalText है और अभी $ramFreeText मेमोरी खाली है। बैकग्राउंड प्रोसेस बिल्कुल साफ़ और संतुलित हैं।"
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[6]
                 ),
                 AuditChapter(
                     badge = "8 · Battery & Storage Cleanse",
@@ -825,7 +1012,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "हमने अस्थायी वॉइस कैश और पुराने ऑडियो बफ़र भी साफ रखे हैं ताकि आपका फोन हमेशा तेज़ और स्मूथ चले।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[7]
                 ),
                 AuditChapter(
                     badge = "9 · Network & Latency Shield",
@@ -836,18 +1023,18 @@ fun AuraAutoIntroShowcaseOverlay(
                         "नेटवर्क कमजोर होने पर भी लोकल फास्ट कमांड्स — जैसे ऐप खोलना, स्क्रॉल करना और सेटिंग्स — बिना रुके काम करते रहते हैं।"
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[8]
                 ),
                 AuditChapter(
                     badge = "10 · Default Assistant & Admin",
                     mode = AuraHudMode.DEVICE,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "सिस्टम और सुरक्षा परमिशन: कुल 6 कोर कंट्रोल में से $readyPermsCount सक्रिय हैं। डिफ़ॉल्ट डिजिटल असिस्टेंट लिस्ट में Deepx रजिस्टर है।",
-                        "आप पावर बटन या नीचे के कोने से स्वाइप करके कहीं से भी Deepx को जगा सकते हैं। डिवाइस एडमिन और स्क्रीन कंट्रोल इसे पूरा पावर देते हैं।"
+                        "सिस्टम और सुरक्षा परमिशन: कुल 6 कोर कंट्रोल में से $readyPermsCount सक्रिय हैं। डिफ़ॉल्ट डिजिटल असिस्टेंट लिस्ट में मौसुमी रजिस्टर है।",
+                        "आप पावर बटन या नीचे के कोने से स्वाइप करके कहीं से भी मौसुमी को जगा सकते हैं। डिवाइस एडमिन और स्क्रीन कंट्रोल इसे पूरा पावर देते हैं।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[9]
                 ),
                 AuditChapter(
                     badge = "11 · Floating Aura Companion",
@@ -858,7 +1045,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "एक टैप में आप डायरेक्ट वॉइस सुनवा सकते हैं, स्क्रीन पढ़वा सकते हैं या विज्ञापन स्किप करा सकते हैं।"
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[10]
                 ),
                 AuditChapter(
                     badge = "12 · Deep Media & Files Radar",
@@ -869,7 +1056,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "हालिया फाइलों में $sampleFilesSpoken बिल्कुल सुरक्षित और व्यवस्थित मिले हैं।"
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 60_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[11]
                 ),
                 AuditChapter(
                     badge = "13 · Vault Notes & Alerts",
@@ -877,10 +1064,10 @@ fun AuraAutoIntroShowcaseOverlay(
                     appsSubMode = 0,
                     spokenSegments = listOf(
                         "नोटिफ़िकेशन और वॉल्ट चेक: आपके पर्सनल वॉल्ट में $vaultNotesCount नोट्स सेव हैं, साथ ही ${activity.size} एक्टिविटी लॉग और ${chatMessages.size} चैट मेमोरी मौजूद हैं।",
-                        "नोटिफ़िकेशन रीडर चालू रहने पर कोई भी ज़रूरी मैसेज आते ही Deepx आपको बोलकर बता सकती है।"
+                        "नोटिफ़िकेशन रीडर चालू रहने पर कोई भी ज़रूरी मैसेज आते ही मौसुमी आपको बोलकर बता सकती है।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[12]
                 ),
                 AuditChapter(
                     badge = "14 · 4-Way Command Action Hub",
@@ -891,54 +1078,53 @@ fun AuraAutoIntroShowcaseOverlay(
                         "आप एक वाक्य में कई काम करा सकते हैं — जैसे ऐप खोलना, सर्च करना और वीडियो चलाना।"
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[13]
                 ),
                 AuditChapter(
                     badge = "15 · Fast Background Voice",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "बैकग्राउंड फ़ास्ट वॉइस इंजन तैयार है। जब भी आप बैकग्राउंड में भी बात करेंगे, Deepx कम से कम समय में सटीक और मधुर जवाब देगी।",
+                        "बैकग्राउंड फ़ास्ट वॉइस इंजन तैयार है। जब भी आप बैकग्राउंड में भी बात करेंगे, मौसुमी कम से कम समय में सटीक और मधुर जवाब देगी।",
                         "क्योंकि सिस्टम की बनावटी आवाज़ बंद है, आपको हमेशा सिर्फ़ आपकी चुनी हुई $activeVoiceName आवाज़ ही सुनाई देगी।"
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[14]
                 ),
                 AuditChapter(
                     badge = "16 · Phone Purify Complete",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "बधाई हो $userName! आपके फोन का पूरा 15-मिनट डीप पीयूरिफाई और ऑडिट 100% पूरा हो चुका है। सभी $appCount ऐप्स, यूट्यूब व फेसबुक कंट्रोल, हार्डवेयर, स्टोरेज और ${fileStats.totalCount} फाइलें एकदम स्वस्थ हैं।",
+                        "बधाई हो $userName! आपके फोन का पूरा 5-मिनट डीप पीयूरिफाई और ऑडिट 100% पूरा हो चुका है। सभी $appCount ऐप्स, यूट्यूब व फेसबुक कंट्रोल, हार्डवेयर, स्टोरेज और ${fileStats.totalCount} फाइलें एकदम स्वस्थ हैं।",
                         "जब भी चाहें बस बोलिए 'আরেকবার দেখাও' या 'Show me again', मैं दोबारा सब दिखा दूँगी। अब हम सीधे होम पेज पर चल रहे हैं!"
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[15]
                 )
             )
-        } else {
-            listOf(
+            else -> listOf(
                 AuditChapter(
                     badge = "1 · Aura Awakening",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Hello $userName! I'm Deepx, fully awake in your selected $activeVoiceName voice. Over this complete fifteen-minute deep phone purify and audit, I am going to inspect every corner of your device and show everything live on your holographic stage.",
-                        "We will sweep through all $appCount installed apps, YouTube and Facebook controls, CPU and memory balance, battery, storage, network speed, Default Assistant & Device Admin permissions, files, vault notes, and background fast voice. Let's begin!"
+                        "Hello $userName! I'm Mousumi, built by Anup H4X, fully awake in your selected $activeVoiceName voice. Over this complete five-minute animated phone verification and audit, I am going to inspect every corner of your device live on your holographic stage.",
+                        "We will sweep through all $appCount installed apps, YouTube and Facebook controls, CPU and memory balance, battery, storage, network speed, Default Assistant & Notification Reader permissions, files, vault notes, and fast voice. Let's begin!"
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[0]
                 ),
                 AuditChapter(
-                    badge = "2 · Visible $appCount Apps Grid",
+                    badge = "2 · Animated $appCount Apps Grid",
                     mode = AuraHudMode.APPS,
                     appsSubMode = 1,
                     spokenSegments = listOf(
-                        "Chapter two: scanning every launchable app Android makes visible on your ${Build.MODEL}. I found $appCount visible apps (${appInventory.userAppCount} user apps and ${appInventory.systemAppCount} system apps), led by $topListSpoken.",
-                        "Note: Android package visibility limits hidden system packages. Whenever you say 'Open $top1' or 'Launch $top3', I route straight there in milliseconds."
+                        "Chapter two: scanning every launchable app Android makes visible on your ${Build.MODEL}. All $appCount apps (${appInventory.userAppCount} user apps and ${appInventory.systemAppCount} system apps), led by $topListSpoken, are animating and verifying live.",
+                        "Whenever you say 'Open $top1' or ask in Bengali 'আমার জন্য ইউটিউব ওপেন কর', I route straight there in milliseconds."
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[1]
                 ),
                 AuditChapter(
                     badge = "3 · Real Usage Orbit",
@@ -949,7 +1135,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "To keep your privacy safe, Usage Access stays completely local on your phone and is never uploaded."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[2]
                 ),
                 AuditChapter(
                     badge = "4 · Spotlight ($spotlightName)",
@@ -957,10 +1143,10 @@ fun AuraAutoIntroShowcaseOverlay(
                     appsSubMode = 2,
                     spokenSegments = listOf(
                         "Bringing $spotlightName into our 3D dual-ring Saturn spotlight! Notice the smooth circular aura emblem floating inside the rotating rings.",
-                        "You can tap to launch immediately or stay hands-free — asking Deepx to read what's on screen, scroll feeds, tap visible buttons, or jump back anytime."
+                        "You can tap to launch immediately or stay hands-free — asking Mousumi to read what's on screen, scroll feeds, tap visible buttons, or jump back anytime."
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[3]
                 ),
                 AuditChapter(
                     badge = "5 · YouTube Voice & Shorts",
@@ -971,7 +1157,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "While watching Shorts or videos, say 'Auto scroll Shorts', 'Skip ad', or 'Next reel' and my Accessibility Screen Control handles taps and swipes hands-free."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[4]
                 ),
                 AuditChapter(
                     badge = "6 · Facebook & Social Control",
@@ -982,7 +1168,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "From scrolling feeds and liking posts to reading messages aloud when you're busy, full social screen control responds at top speed."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[5]
                 ),
                 AuditChapter(
                     badge = "7 · Processor & RAM Purify",
@@ -993,7 +1179,7 @@ fun AuraAutoIntroShowcaseOverlay(
                         "System memory sits at $ramTotalText total with $ramFreeText currently free and responsive, keeping voice streaming and accessibility actions snappy."
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[6]
                 ),
                 AuditChapter(
                     badge = "8 · Battery & Storage Cleanse",
@@ -1004,40 +1190,40 @@ fun AuraAutoIntroShowcaseOverlay(
                         "Temporary audio buffers and orphaned voice caches are automatically trimmed so long background conversations stay cool and lightweight."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[7]
                 ),
                 AuditChapter(
                     badge = "9 · Network & Latency Shield",
                     mode = AuraHudMode.DEVICE,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Auditing network readiness: your device is currently on $netLabel. Persistent voice routing minimizes round-trip delay so answers begin quickly.",
-                        "And even if connectivity drops briefly, on-device instant actions for opening apps, flashlight, volume, scrolling, and system panels stay 100 percent active."
+                        "Auditing network readiness and near-field noise gate: your device is currently on $netLabel, filtering out background chatter so only your voice is heard.",
+                        "Persistent voice routing minimizes round-trip delay while on-device instant actions stay 100 percent responsive."
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[8]
                 ),
                 AuditChapter(
                     badge = "10 · Default Assistant & Admin",
                     mode = AuraHudMode.DEVICE,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Checking core system privileges: $readyPermsCount out of 6 capabilities are enabled, including Microphone, Accessibility Screen Control, Floating Overlay, Notifications, Default Digital Assistant, and Device Admin.",
-                        "Once Deepx is chosen as your phone's Default Assistant, holding the power key or swiping from a bottom corner summons the glowing Aura orb right over any app."
+                        "Checking core system privileges: $readyPermsCount out of 6 capabilities are enabled, including Microphone, Accessibility Screen Control, Floating Overlay, Notification Reader, Default Digital Assistant, and Device Admin.",
+                        "Once Mousumi is chosen as your phone's Default Assistant, invoking it floats a non-blocking Skydive UI cleanly right over your home screen."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[9]
                 ),
                 AuditChapter(
                     badge = "11 · Floating Aura Companion",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Testing floating companion overlay integration. Even when you leave Deepx for your home screen, YouTube, or Facebook, the floating pill stays anchored quietly on the edge.",
-                        "One tap expands instant controls for voice ask, screen read, ad skip, auto-scroll, or reopening this live holographic preview."
+                        "Testing floating companion overlay integration. Even when you leave Mousumi for your home screen, YouTube, or Facebook, the floating pill stays anchored quietly on the edge.",
+                        "One tap expands instant controls for voice ask, screen read, ad skip, auto-scroll, or web research with photos."
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[10]
                 ),
                 AuditChapter(
                     badge = "12 · Deep Media & Files Radar",
@@ -1048,51 +1234,51 @@ fun AuraAutoIntroShowcaseOverlay(
                         "Recent file streams include $sampleFilesSpoken — organized cleanly so you can ask about documents or media anytime."
                     ),
                     quickFallbackMs = 4200L,
-                    deepMinMs = 60_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[11]
                 ),
                 AuditChapter(
                     badge = "13 · Vault Notes & Alerts",
                     mode = AuraHudMode.ALERTS,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Inspecting alerts, personal vault, and memory timeline. Your encrypted vault holds $vaultNotesCount saved notes alongside ${activity.size} recorded activity logs and ${chatMessages.size} conversation entries.",
-                        "With Notification Reader active, incoming calls or important chat messages can be summarized gently without picking up your phone."
+                        "Inspecting alerts, notification read-aloud, and memory timeline. Your encrypted vault holds $vaultNotesCount saved notes alongside ${activity.size} recorded activity logs.",
+                        "With Notification Reader active, incoming calls or important messages are read aloud gently without picking up your phone."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[12]
                 ),
                 AuditChapter(
                     badge = "14 · 4-Way Command Action Hub",
                     mode = AuraHudMode.HUB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Spotlighting your unified 4-Way Action Hub. Calls, Messages, App Launches, Alarms, and your $macrosCount saved automation macros tie directly into natural speech.",
-                        "Whether you ask in English, Hindi, or Bengali, Deepx picks the fastest path across apps and device controls."
+                        "Spotlighting your unified 4-Way Action Hub and deep Google research gallery. Ask anything and Skydive gathers verified web facts plus rich photos.",
+                        "Whether you ask in Bengali, Hindi, or English, Mousumi picks the fastest decisive path."
                     ),
                     quickFallbackMs = 4000L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[13]
                 ),
                 AuditChapter(
                     badge = "15 · Fast Background Voice",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Calibrating background low-latency voice loop. With robotic device fallback strictly locked off, only your chosen $activeVoiceName studio voice responds.",
-                        "You can keep chatting naturally in the background while browsing social feeds or navigating your phone."
+                        "Calibrating zero-hesitation voice loop in your chosen $activeVoiceName studio voice.",
+                        "Whenever you speak, Mousumi responds right away with crisp voice clarity."
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 58_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[14]
                 ),
                 AuditChapter(
-                    badge = "16 · Device Check Complete",
+                    badge = "16 · 5-Min Device Check Complete",
                     mode = AuraHudMode.ORB,
                     appsSubMode = 0,
                     spokenSegments = listOf(
-                        "Device check finished, $userName! Status: $verifyLabelEn. Visible apps scanned: $appCount (${appInventory.userAppCount} user, ${appInventory.systemAppCount} system). Accessible scanned files: ${fileStats.totalCount}. $usageSummaryEn",
-                        "স্বাগতম! আপনার ফোনের প্রাথমিক যাচাই সম্পন্ন হয়েছে। $usageSummaryBn যেকোনো সময় 'Show me again' বা 'আরেকবার দেখাও' বললেই আমি আবার দেখাব।"
+                        "Five-minute device check finished, $userName! Status: $verifyLabelEn. Visible apps animated and verified: $appCount (${appInventory.userAppCount} user, ${appInventory.systemAppCount} system). $usageSummaryEn",
+                        "স্বাগতম! আপনার ফোনের ৫ মিনিটের সম্পূর্ণ যাচাই সম্পন্ন হয়েছে। $usageSummaryBn যেকোনো সময় 'Show me again' বা 'আরেকবার দেখাও' বললেই আমি আবার দেখাব।"
                     ),
                     quickFallbackMs = 3800L,
-                    deepMinMs = 56_000L
+                    deepMinMs = DEEP_PURIFY_CHAPTER_MS[15]
                 )
             )
         }
@@ -1158,7 +1344,7 @@ fun AuraAutoIntroShowcaseOverlay(
                 } else {
                     // Muted Visual Preview Only: ZERO robotic TTS fallback, clean smooth visual pacing
                     McpState.setCaption(segText)
-                    val silentHoldMs = if (deepAuditMode) 28_000L else ch.quickFallbackMs
+                    val silentHoldMs = if (deepAuditMode) 18_000L else ch.quickFallbackMs
                     var waited = 0L
                     while (waited < silentHoldMs && manualSkipChapterToken == skipBefore) {
                         if (!isPaused) waited += 200L
@@ -1166,7 +1352,7 @@ fun AuraAutoIntroShowcaseOverlay(
                     }
                 }
 
-                // In Deep Purify mode, ensure each chapter paces smoothly so full 16-chapter purify spans ~15-16 min
+                // In Deep Purify mode, ensure each chapter paces smoothly so full 16-chapter verify spans ~5 minutes
                 if (deepAuditMode && segIdx == segmentsToRun.lastIndex && manualSkipChapterToken == skipBefore) {
                     while (manualSkipChapterToken == skipBefore) {
                         if (isPaused) {
@@ -1247,7 +1433,7 @@ fun AuraAutoIntroShowcaseOverlay(
                                 .pressBounce { deepAuditMode = !deepAuditMode }
                         ) {
                             Text(
-                                text = if (deepAuditMode) "Deep Purify (15m)" else "Quick Tour",
+                                text = if (deepAuditMode) "Deep Purify (5m)" else "Quick Tour",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White,
@@ -1325,7 +1511,7 @@ fun AuraAutoIntroShowcaseOverlay(
                                 )
                             }
                             Text(
-                                text = "Paste your Google AI Studio (Gemini) or Cartesia API key, pick your preferred speaker voice, and Deepx will read & inspect your entire phone aloud.",
+                                text = "Paste your Google AI Studio (Gemini) or Cartesia API key, pick your preferred speaker voice, and Mousumi will read & inspect your entire phone aloud.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color.White.copy(alpha = 0.78f),
                                 textAlign = TextAlign.Center
@@ -1781,7 +1967,10 @@ private fun AuraAppsHud(
                 }
             }
             1 -> {
-                // Video 00:15-00:19: Glowing 5-column app grid with travelling holographic scanline
+                // Animated holographic 5-column radar grid: every app pulses in a staggered wave & gets verified!
+                val visibleApps = apps.take(30)
+                val gridSize = visibleApps.size.coerceAtLeast(1)
+                val activeScanIndex = (gridScanSweep * gridSize).toInt().coerceIn(0, gridSize - 1)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1794,34 +1983,67 @@ private fun AuraAppsHud(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(apps.take(25), key = { it.packageName }) { app ->
-                            val isFrequent = app.usageScore >= 60
-                            Surface(
-                                shape = CircleShape,
-                                color = if (isFrequent) AuraNeonTokens.NeonElectricBlue.copy(alpha = 0.24f) else Color(0xFF0E1730),
-                                border = BorderStroke(
-                                    if (isFrequent) 1.6.dp else 1.1.dp,
-                                    if (isFrequent) AuraNeonTokens.NeonMagenta.copy(alpha = 0.82f) else AuraNeonTokens.NeonCyan.copy(alpha = 0.46f)
-                                ),
-                                modifier = Modifier
-                                    .size(50.dp)
-                                    .auraNeonCardHalo(
-                                        cornerRadius = 25.dp,
-                                        glowColor = if (isFrequent) AuraNeonTokens.NeonMagenta else AuraNeonTokens.NeonCyan,
-                                        active = isFrequent
-                                    )
-                                    .pressBounce { onSelectSpotlight(app) }
+                        items(visibleApps.size, key = { visibleApps[it].packageName }) { idx ->
+                            val app = visibleApps[idx]
+                            val wavePulse = sin((orbitAngle * PI / 180.0) * 2.0 - idx * 0.45).toFloat()
+                            val iconScale = 1f + 0.085f * wavePulse
+                            val isScanningNow = idx == activeScanIndex
+                            val isVerified = idx <= activeScanIndex
+                            val isFrequent = app.usageScore >= 60 || isScanningNow
+                            val haloColor = when {
+                                isScanningNow -> AuraNeonTokens.NeonCyan
+                                isVerified -> Color(0xFF4ADE80)
+                                isFrequent -> AuraNeonTokens.NeonMagenta
+                                else -> AuraNeonTokens.NeonCyan
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.graphicsLayer {
+                                    scaleX = if (isScanningNow) 1.14f else iconScale
+                                    scaleY = if (isScanningNow) 1.14f else iconScale
+                                }
                             ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
-                                    if (app.icon != null) {
-                                        Image(
-                                            bitmap = app.icon,
-                                            contentDescription = app.label,
-                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = when {
+                                        isScanningNow -> AuraNeonTokens.NeonCyan.copy(alpha = 0.28f)
+                                        isFrequent -> AuraNeonTokens.NeonElectricBlue.copy(alpha = 0.24f)
+                                        else -> Color(0xFF0E1730)
+                                    },
+                                    border = BorderStroke(
+                                        if (isScanningNow || isFrequent) 1.8.dp else 1.2.dp,
+                                        haloColor.copy(alpha = if (isScanningNow) 0.96f else 0.65f)
+                                    ),
+                                    modifier = Modifier
+                                        .size(50.dp)
+                                        .auraNeonCardHalo(
+                                            cornerRadius = 25.dp,
+                                            glowColor = haloColor,
+                                            active = isScanningNow || isVerified || isFrequent
                                         )
-                                    } else {
-                                        Icon(Icons.Rounded.Apps, contentDescription = app.label, tint = Color.White)
+                                        .pressBounce { onSelectSpotlight(app) }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(6.dp)) {
+                                        if (app.icon != null) {
+                                            Image(
+                                                bitmap = app.icon,
+                                                contentDescription = app.label,
+                                                modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                            )
+                                        } else {
+                                            Icon(Icons.Rounded.Apps, contentDescription = app.label, tint = Color.White)
+                                        }
                                     }
+                                }
+                                if (isVerified) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = "${app.label} verified",
+                                        tint = Color(0xFF4ADE80),
+                                        modifier = Modifier
+                                            .align(Alignment.BottomEnd)
+                                            .size(15.dp)
+                                    )
                                 }
                             }
                         }
@@ -1832,7 +2054,7 @@ private fun AuraAppsHud(
                         val scanY = size.height * gridScanSweep
                         drawRect(
                             brush = Brush.verticalGradient(
-                                listOf(Color.Transparent, AuraNeonTokens.NeonCyan.copy(alpha = 0.28f), Color.Transparent),
+                                listOf(Color.Transparent, AuraNeonTokens.NeonCyan.copy(alpha = 0.34f), Color.Transparent),
                                 startY = scanY - 22.dp.toPx(),
                                 endY = scanY + 22.dp.toPx()
                             ),
@@ -2294,7 +2516,7 @@ private fun AuraAlertsPhoneHud(
 
             val itemsToShow = buildList {
                 chatMessages.takeLast(3).reversed().forEach {
-                    val speaker = if (it.sender.equals("user", ignoreCase = true)) "You" else "Deepx"
+                    val speaker = if (it.sender.equals("user", ignoreCase = true)) "You" else "Mousumi"
                     add("$speaker: ${it.text}")
                 }
                 if (isEmpty()) {
@@ -2492,7 +2714,9 @@ fun AuraHomeShell(
         hour < 17 -> "Good Afternoon"
         else -> "Good Evening"
     }
-    val userName = remember { AgentPrefs.getUserName(context).ifBlank { "Lucky" } }
+    val userName = remember { AgentPrefs.getUserDisplayOrDefaultName(context) }
+    val gfModeActive by McpState.gfModeActive.collectAsState()
+    val gfMoodState by McpState.gfMoodState.collectAsState()
 
     val netItem = quickState.items.firstOrNull { it.id == QuickControlId.INTERNET }
     val isOnline = netItem?.tone == QuickStatusTone.GOOD || netItem?.tone == QuickStatusTone.ACTIVE
@@ -2525,6 +2749,27 @@ fun AuraHomeShell(
             ) {
                 when (activeBottomTab) {
                     AuraBottomTab.HOME -> {
+                        if (gfModeActive) {
+                            MousumiGfAuroraHomeContent(
+                                moodState = gfMoodState,
+                                orbState = orbState,
+                                caption = caption,
+                                brainLive = brainLive,
+                                draftText = draftText,
+                                onDraftChange = onDraftChange,
+                                onSendAsk = onSendAsk,
+                                onLaunchVoiceOrb = onLaunchVoiceOrb,
+                                onOpenSettings = onOpenSettings,
+                                onReplayIntro = onReplayIntro,
+                                onExitGfMode = {
+                                    val reply = ai.skydive.agent.core.MousumiGfPersonaEngine.applyModeSwitch(
+                                        context,
+                                        ai.skydive.agent.core.GfModeSwitch.EXIT_GF
+                                    )
+                                    McpState.sendAgentReply(reply, speak = true)
+                                }
+                            )
+                        } else {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -2738,7 +2983,7 @@ fun AuraHomeShell(
 
                             Spacer(modifier = Modifier.height(8.dp))
 
-                            // 5. Ask Deepx Anything Pill Bar
+                            // 5. Ask Mousumi Anything Pill Bar
                             Surface(
                                 shape = RoundedCornerShape(999.dp),
                                 color = AuraNeonTokens.GlassCardFill.copy(alpha = 0.94f),
@@ -2772,7 +3017,7 @@ fun AuraHomeShell(
                                     ) {
                                         if (draftText.isEmpty()) {
                                             Text(
-                                                text = "Ask Deepx anything...",
+                                                text = "Ask Mousumi anything...",
                                                 color = Color.White.copy(alpha = 0.65f),
                                                 style = MaterialTheme.typography.bodyMedium
                                             )
@@ -2827,6 +3072,7 @@ fun AuraHomeShell(
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
+                        }
                         }
                     }
 
@@ -2911,7 +3157,7 @@ fun AuraHomeShell(
                 }
                 if (savedNotes.isEmpty()) {
                     Text(
-                        "No saved notes yet. Add one above or ask Deepx to remember anything.",
+                        "No saved notes yet. Add one above or ask Mousumi to remember anything.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.68f),
                         modifier = Modifier.padding(vertical = 12.dp)

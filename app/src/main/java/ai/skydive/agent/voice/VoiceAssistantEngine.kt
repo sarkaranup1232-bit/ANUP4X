@@ -476,9 +476,9 @@ class VoiceAssistantEngine(
     private val appContext: Context = context.applicationContext
 
     companion object {
-        private const val RETRY_BUSY_BACKOFF_MS = 450L
-        private const val RETRY_IDLE_BACKOFF_MS = 80L
-        private const val POST_TTS_MIC_RESUME_MS = 80L
+        private const val RETRY_BUSY_BACKOFF_MS = 380L
+        private const val RETRY_IDLE_BACKOFF_MS = 40L
+        private const val POST_TTS_MIC_RESUME_MS = 50L
         private const val DUPLICATE_UTTERANCE_WINDOW_MS = 2_400L
         private const val SELF_ECHO_WINDOW_MS = 1_450L
         private const val END_OF_SPEECH_WATCHDOG_MS = 7_000L
@@ -515,6 +515,7 @@ class VoiceAssistantEngine(
     private var consecutiveErrorCount = 0
     private var languageFallbackTag: String? = null
 
+    private val silentUtteranceSeq = java.util.concurrent.atomic.AtomicLong(0L)
     @Volatile private var lastPartialTranscript: String = ""
     @Volatile private var lastDispatchedNorm: String = ""
     @Volatile private var lastDispatchedAtMs: Long = 0L
@@ -938,7 +939,7 @@ class VoiceAssistantEngine(
                         }
                     }
                 )
-                McpService.start(appContext)
+                McpService.start(appContext, voiceOnly = true)
                 requestAssistantAudioFocus()
                 voicePipeline.prewarmSession()
             }
@@ -1047,14 +1048,16 @@ class VoiceAssistantEngine(
                     },
                     onSpeechOnset = {
                         runOnMain {
-                            JarvisCommandRouter.voiceRevision.incrementAndGet()
-                JarvisSessionManager.onSpeechDetectedOnset()
+                            // Do NOT bump voiceRevision here — a tiny ambient click during an active
+                            // STT upload would silently discard the user's real completed sentence!
+                            JarvisSessionManager.onSpeechDetectedOnset()
                             McpState.setOrbState(VoiceOrbState.LISTENING)
                         }
                     },
                     onUtteranceWavCaptured = { wavBytes ->
-                        val revision = JarvisCommandRouter.voiceRevision.get()
-                        Thread {
+                        val myUtteranceSeq = silentUtteranceSeq.incrementAndGet()
+                        val genBefore = speechGeneration.get()
+                        hybridVoiceScope.launch {
                             val activeKey = AgentPrefs.getEffectiveGeminiApiKey(appContext)
                             val text = SilentContinuousAudioSession.transcribeWavWithGemini(
                                 apiKey = activeKey,
@@ -1062,8 +1065,11 @@ class VoiceAssistantEngine(
                                 langPref = McpState.voiceLanguage.value
                             )
                             runOnMain {
-                                if (revision != JarvisCommandRouter.voiceRevision.get() || McpState.callMuted.value ||
-                                    !silentSession.isRunning()) return@runOnMain
+                                if (myUtteranceSeq != silentUtteranceSeq.get() ||
+                                    genBefore != speechGeneration.get() ||
+                                    McpState.callMuted.value ||
+                                    !silentSession.isRunning()
+                                ) return@runOnMain
                                 if (!text.isNullOrBlank()) {
                                     handleSpokenText(text)
                                 } else if (continuousMode.get() && !McpState.callMuted.value && !voicePipeline.isSpeaking()) {
@@ -1071,12 +1077,13 @@ class VoiceAssistantEngine(
                                     McpState.setOrbState(VoiceOrbState.LISTENING)
                                 }
                             }
-                        }.apply { isDaemon = true; start() }
+                        }
                     },
                     onFallbackWakeNeeded = {
                         runOnMain {
                             if (continuousMode.get() && !McpState.callMuted.value) {
-                                startListening()
+                                listening.set(false)
+                                scheduleRetry(180L)
                             }
                         }
                     }
@@ -1125,9 +1132,15 @@ class VoiceAssistantEngine(
                         RecognizerIntent.EXTRA_SEGMENTED_SESSION,
                         RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS
                     )
-                    // Balanced pause tolerance: never clips mid-sentence ("Acha, ... Ratan Tata") and never hangs 15s!
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
+                    // Fast, zero-hesitation pause tolerance (~420ms) instead of sluggish 900ms!
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 420L)
                     val biases = ArrayList<String>().apply {
+                        add("Mousumi")
+                        add("মৌসুমি")
+                        add("আমার মৌসুমীকে ডাক")
+                        add("GF মোড on কর")
+                        add("Anup Sona")
+                        add("অনুপ সোনা")
                         add("Deepx")
                         add("Jarvis")
                         add("AntiGem")
@@ -1237,7 +1250,9 @@ class VoiceAssistantEngine(
 
         val langPref = McpState.voiceLanguage.value
         val langTag = when {
+            ai.skydive.agent.brain.RichExplanationHub.containsBengali(cleaned) -> "bn-IN"
             SmartLocalBrain.containsDevanagari(cleaned) -> "hi-IN"
+            langPref == ai.skydive.agent.core.VoiceLanguagePref.BN_IN -> "bn-IN"
             langPref == ai.skydive.agent.core.VoiceLanguagePref.HI_IN -> "hi-IN"
             else -> "en-IN"
         }
@@ -1306,7 +1321,9 @@ class VoiceAssistantEngine(
 
             val langPref = McpState.voiceLanguage.value
             val langTag = when {
+                ai.skydive.agent.brain.RichExplanationHub.containsBengali(cleaned) -> "bn-IN"
                 SmartLocalBrain.containsDevanagari(cleaned) -> "hi-IN"
+                langPref == ai.skydive.agent.core.VoiceLanguagePref.BN_IN -> "bn-IN"
                 langPref == ai.skydive.agent.core.VoiceLanguagePref.HI_IN -> "hi-IN"
                 else -> "en-IN"
             }
@@ -1851,7 +1868,7 @@ class VoiceAssistantEngine(
                     ) {
                         startListening()
                     }
-                }, 140L)
+                }, 60L)
             }
         }
     }

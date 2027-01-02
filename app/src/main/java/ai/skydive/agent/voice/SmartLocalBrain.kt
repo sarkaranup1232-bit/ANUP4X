@@ -85,40 +85,65 @@ object SmartLocalBrain {
         "hi", "hey", "hello", "hii", "hiii", "yo", "namaste", "namaskar",
         "good morning", "good afternoon", "good evening",
         "नमस्ते", "नमस्कार", "हेलो", "हाय", "सुप्रभात", "शुभ संध्या",
-        "hi deepx", "hello deepx", "hey deepx", "deepx", "deep x", "hi skydive", "hello skydive", "hey skydive", "hey jarvis", "hi jarvis", "hello jarvis", "jarvis"
+        "hi deepx", "hello deepx", "hey deepx", "deepx", "deep x",
+        "hi mousumi", "hello mousumi", "hey mousumi", "mousumi", "oi mousumi", "sun mousumi", "mousumi shuncho", "mousumi kothay",
+        "হাই মৌসুমি", "হ্যালো মৌসুমি", "ওই মৌসুমি", "এই মৌসুমি", "মৌসুমি", "মৌসুমী", "মৌসুমি শুনছো", "মৌসুমি শুনতে পাচ্ছ", "মৌসুমি কই", "শুনছো", "শুনতে পাচ্ছ", "কই তুমি", "হ্যালো", "হাই",
+        "hi skydive", "hello skydive", "hey skydive", "hey jarvis", "hi jarvis", "hello jarvis", "jarvis"
     )
 
     /**
-     * Ultra-fast (<10ms) composed, polite personal-assistant replies so Jarvis responds immediately
-     * with a calm, professional tone.
+     * Ultra-fast (<10ms) composed, polite personal-assistant replies so Mousumi responds immediately
+     * (or switches into Anup H4X's expressive girlfriend persona when GF Mode is active).
      */
     fun tryInstantSmallTalk(context: Context, rawText: String): ReflexResult? {
         val raw = rawText.trim()
+        ai.skydive.agent.core.MousumiGfPersonaEngine.detectModeSwitch(raw)?.let { gfSwitch ->
+            val reply = ai.skydive.agent.core.MousumiGfPersonaEngine.applyModeSwitch(context, gfSwitch)
+            return ReflexResult(true, reply, "mousumi_mode_${gfSwitch.name.lowercase()}", fastSpeech = true)
+        }
+        if (McpState.gfModeActive.value || ai.skydive.agent.core.AgentPrefs.isGfModeActive(context)) {
+            if (raw.isNotEmpty() && raw.length <= 120) {
+                val reply = ai.skydive.agent.core.MousumiGfPersonaEngine.generateLocalGfReply(context, raw)
+                return ReflexResult(true, reply, "mousumi_gf_chat", fastSpeech = true)
+            }
+        }
         ai.skydive.agent.core.JarvisIdentity.reply(context, JarvisPlan.command(raw))?.let {
             return ReflexResult(true, it, "instant_identity", fastSpeech = true)
         }
         if (raw.isEmpty() || raw.length > 48) return null
         val norm = normalize(raw)
         val hi = containsDevanagari(raw)
-        val name = runCatching { ai.skydive.agent.core.AgentPrefs.getUserName(context).trim() }.getOrDefault("")
+        val bn = raw.any { it in '\u0980'..'\u09FF' } || norm.contains("mousumi") || norm.contains("shuncho") || norm.contains("kothay")
+        val name = runCatching { ai.skydive.agent.core.AgentPrefs.getUserDisplayOrDefaultName(context) }.getOrDefault("Anup Sona")
         val greetName = if (name.isNotBlank()) " $name" else ""
 
         return when {
             norm in GREETING_EXACT -> {
-                val reply = if (hi) pick("नमस्ते$greetName! बताइए, क्या करना है?", "जी$greetName, मैं सुन रहा हूँ। बोलिए।")
-                else pick("Hey$greetName, I'm here. What's next?", "Hi$greetName! Ready whenever you are.")
+                val reply = when {
+                    bn -> pick("হ্যাঁ$greetName, বলো! আমি শুনছি।", "এই তো আছি$greetName! বলো কী করতে হবে?")
+                    hi -> pick("नमस्ते$greetName! बताइए, क्या करना है?", "जी$greetName, मैं सुन रहा हूँ। बोलिए।")
+                    else -> pick("Hey$greetName, I'm right here! What's next?", "Yes$greetName! Listening.")
+                }
                 ReflexResult(true, reply, "instant_greeting", fastSpeech = true)
             }
             norm.contains("how are you") || norm.contains("how r u") || norm.contains("kaise ho") ||
                 norm.contains("kya haal") || norm.contains("kya chal raha") || norm.contains("कैसे हो") ||
-                norm.contains("क्या हाल") -> {
-                val reply = if (hi) pick("मैं बिल्कुल ठीक हूँ$greetName। बताइए, आज क्या करना है?", "सब सुचारु चल रहा है$greetName। मैं आपकी क्या मदद करूँ?")
-                else pick("Doing well, thanks$greetName. How about you?", "I'm good$greetName. How's your day going?")
+                norm.contains("क्या हाल") || norm.contains("কেমন আছ") || norm.contains("kemon acho") -> {
+                val reply = when {
+                    bn -> pick("আমি খুব ভালো আছি$greetName! তুমি কেমন আছো?", "সব দারুণ চলছে$greetName! বলো কী সাহায্য করব?")
+                    hi -> pick("मैं बिल्कुल ठीक हूँ$greetName। बताइए, आज क्या करना है?", "सब सुचारु चल रहा है$greetName। मैं आपकी क्या मदद करूँ?")
+                    else -> pick("Doing great$greetName! How about you?", "I'm good$greetName. What can I do for you?")
+                }
                 ReflexResult(true, reply, "instant_checkin", fastSpeech = true)
             }
             norm.contains("are you there") || norm.contains("are you listening") || norm.contains("can you hear me") ||
-                norm.contains("sun rahe") || norm.contains("सुन रहे") || norm == "talk to me" -> {
-                val reply = if (hi) "जी, मैं आपको साफ़ सुन पा रहा हूँ। कृपया आगे बोलिए।" else "Yes, I'm listening."
+                norm.contains("sun rahe") || norm.contains("सुन रहे") || norm.contains("শুনছ") ||
+                norm.contains("শুনতে পাচ্ছ") || norm.contains("shuncho") || norm == "talk to me" -> {
+                val reply = when {
+                    bn -> "হ্যাঁ$greetName, আমি একদম পরিষ্কার শুনতে পাচ্ছি! বলো।"
+                    hi -> "जी$greetName, मैं आपको साफ़ सुन पा रहा हूँ। कृपया आगे बोलिए।"
+                    else -> "Yes$greetName, I hear you clearly! Go ahead."
+                }
                 ReflexResult(true, reply, "instant_presence", fastSpeech = true)
             }
 
@@ -187,7 +212,26 @@ object SmartLocalBrain {
         "twitter" to "X",
         "एक्स" to "X",
         "insta" to "Instagram",
-        "yt" to "YouTube"
+        "yt" to "YouTube",
+        "ইউটিউব" to "YouTube",
+        "ইউ টিউব" to "YouTube",
+        "ফেসবুক" to "Facebook",
+        "হোয়াটসঅ্যাপ" to "WhatsApp",
+        "হোয়াটসঅ্যাপ" to "WhatsApp",
+        "ইনস্টাগ্রাম" to "Instagram",
+        "ইন্সটাগ্রাম" to "Instagram",
+        "ইনস্টাগ্রাম লাইট" to "Instagram Lite",
+        "মেসেঞ্জার" to "Messenger",
+        "টেলিগ্রাম" to "Telegram",
+        "ক্রোম" to "Chrome",
+        "গ্যালারি" to "Gallery",
+        "ফটো" to "Photos",
+        "ক্যামেরা" to "Camera",
+        "সেটিংস" to "Settings",
+        "সেটিং" to "Settings",
+        "ম্যাপস" to "Maps",
+        "জিমেইল" to "Gmail",
+        "স্পটিফাই" to "Spotify"
     )
 
     private val YT_SEARCH_HINGLISH = Regex(
@@ -304,6 +348,14 @@ object SmartLocalBrain {
     )
     private val HINDI_PREFIX_OPEN_REGEX = Regex(
         """^(?:खोलो|ओपन\s+करो|kholo)\s+(.+?)[.?!।]*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val BENGALI_SUFFIX_OPEN_REGEX = Regex(
+        """^(?:(?:আমার\s+জন্য|দয়া\s+করে|দয়া\s+করে|প্লিজ)\s+)*(.+?)\s+(?:ওপেন\s+করো|ওপেন\s+কর|খোলো|খোল|খুলে\s+দাও|চালু\s+করো|চালু\s+কর)[.?!।]*$""",
+        RegexOption.IGNORE_CASE
+    )
+    private val BENGALI_PREFIX_OPEN_REGEX = Regex(
+        """^(?:(?:আমার\s+জন্য|দয়া\s+করে|দয়া\s+করে|প্লিজ)\s+)*(?:ওপেন\s+করো|ওপেন\s+কর|খোলো|খোল|খুলে\s+দাও|চালু\s+করো|চালু\s+কর)\s+(.+?)[.?!।]*$""",
         RegexOption.IGNORE_CASE
     )
 
@@ -534,9 +586,14 @@ object SmartLocalBrain {
         val candidate = ENGLISH_OPEN_REGEX.matchEntire(raw)?.groupValues?.get(1)?.trim()
             ?: HINDI_SUFFIX_OPEN_REGEX.matchEntire(raw)?.groupValues?.get(1)?.trim()
             ?: HINDI_PREFIX_OPEN_REGEX.matchEntire(raw)?.groupValues?.get(1)?.trim()
+            ?: BENGALI_SUFFIX_OPEN_REGEX.matchEntire(raw)?.groupValues?.get(1)?.trim()
+            ?: BENGALI_PREFIX_OPEN_REGEX.matchEntire(raw)?.groupValues?.get(1)?.trim()
             ?: return null
 
-        val cleaned = candidate.trim().trimEnd('.', '?', '!', '।')
+        val cleaned = candidate
+            .replace(Regex("""^(?:আমার\s+জন্য|দয়া\s+করে|দয়া\s+করে|please|for\s+me)\s+""", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .trimEnd('.', '?', '!', '।')
         if (cleaned.isEmpty() || cleaned.length > 40) return null
         // Let dedicated panel/macro handlers claim "wifi settings", "battery settings", "cinema mode", etc.
         val low = cleaned.lowercase(Locale.US)
@@ -547,6 +604,10 @@ object SmartLocalBrain {
     fun tryHandle(context: Context, backend: PhoneAgentBackend, utterance: String): ReflexResult? {
         val raw = utterance.trim()
         if (raw.isEmpty()) return null
+        ai.skydive.agent.core.MousumiGfPersonaEngine.detectModeSwitch(raw)?.let { gfSwitch ->
+            val reply = ai.skydive.agent.core.MousumiGfPersonaEngine.applyModeSwitch(context, gfSwitch)
+            return ReflexResult(true, reply, "mousumi_mode_${gfSwitch.name.lowercase()}", fastSpeech = true)
+        }
         val norm = normalize(raw).trimEnd('.', '?', '!', '।').trim()
         val hi = containsDevanagari(raw)
 
@@ -1579,11 +1640,13 @@ object SmartLocalBrain {
         // Directional scroll / swipe (<20ms local gesture!)
         val scrollDir = when {
             norm in setOf("scroll down", "swipe down", "page down", "neeche scroll", "neeche scroll karo", "neeche jao", "niche scroll") ||
-                raw.contains("नीचे स्क्रॉल") || raw.contains("नीचे जाओ") -> "down"
+                raw.contains("नीचे स्क्रॉल") || raw.contains("नीचे जाओ") ||
+                raw.contains("নিচে স্ক্রল") || raw.contains("নিচে যাও") -> "down"
             norm in setOf("scroll up", "swipe up", "page up", "upar scroll", "upar scroll karo", "upar jao") ||
-                raw.contains("ऊपर स्क्रॉल") || raw.contains("ऊपर जाओ") -> "up"
-            norm in setOf("swipe left", "scroll left", "left swipe", "बाएं स्वाइप") -> "left"
-            norm in setOf("swipe right", "scroll right", "right swipe", "दाएं स्वाइप") -> "right"
+                raw.contains("ऊपर स्क्रॉल") || raw.contains("ऊपर जाओ") ||
+                raw.contains("উপরে স্ক্রল") || raw.contains("উপরে যাও") -> "up"
+            norm in setOf("swipe left", "scroll left", "left swipe", "बाएं स्वाइप") || raw.contains("বামে সোয়াইপ") -> "left"
+            norm in setOf("swipe right", "scroll right", "right swipe", "दाएं स्वाइप") || raw.contains("ডানে সোয়াইপ") -> "right"
             else -> null
         }
         if (scrollDir != null) {
@@ -1604,18 +1667,19 @@ object SmartLocalBrain {
         // System global navigation actions
         val globalAction = when {
             norm in setOf("go back", "back", "navigate back", "peeche jao", "piche jao", "wapas jao") ||
-                raw.contains("वापस जाओ") || raw.contains("पीछे जाओ") -> "back" to (if (hi) "वापस आ गया।" else "Back.")
+                raw.contains("वापस जाओ") || raw.contains("पीछे जाओ") ||
+                raw.contains("ব্যাক করো") || raw.contains("পিছনে যাও") -> "back" to (if (hi) "वापस आ गया।" else "Back.")
             norm in setOf("go home", "home", "home screen", "go to home", "home par jao") ||
-                raw.contains("होम स्क्रीन") -> "home" to (if (hi) "होम स्क्रीन पर।" else "Home.")
+                raw.contains("होम स्क्रीन") || raw.contains("হোমে যাও") || raw.contains("হোম স্ক্রিন") -> "home" to (if (hi) "होम स्क्रीन पर।" else "Home.")
             norm in setOf("recent apps", "recents", "app switcher", "overview", "show recent apps") ||
-                raw.contains("रीसेंट ऐप्स") -> "recents" to (if (hi) "रीसेंट ऐप्स।" else "Recent apps.")
+                raw.contains("रीसेंट ऐप्स") || raw.contains("রিসেন্ট অ্যাপ") -> "recents" to (if (hi) "रीसेंट ऐप्स।" else "Recent apps.")
             norm in setOf("notifications", "open notifications", "show notifications", "notification shade") ||
-                raw.contains("नोटिफिकेशन खोलो") -> "notifications" to (if (hi) "नोटिफिकेशन।" else "Notifications.")
+                raw.contains("नोटिफिकेशन खोलो") || raw.contains("নোটিফিকেশন দেখাও") -> "notifications" to (if (hi) "नोटिफिकेशन।" else "Notifications.")
             norm in setOf("quick settings", "control center", "open quick settings") -> "quick_settings" to "Quick settings."
             norm in setOf("take screenshot", "screenshot", "capture screen") ||
-                raw.contains("स्क्रीनशॉट लो") -> "take_screenshot" to (if (hi) "स्क्रीनशॉट ले लिया।" else "Screenshot captured.")
+                raw.contains("स्क्रीनशॉट लो") || raw.contains("স্ক্রিনশট নাও") -> "take_screenshot" to (if (hi) "स्क्रीनशॉट ले लिया।" else "Screenshot captured.")
             norm in setOf("lock screen", "lock phone", "sleep screen") ||
-                raw.contains("फोन लॉक करो") -> "lock_screen" to (if (hi) "फ़ोन लॉक।" else "Locked.")
+                raw.contains("फोन लॉक करो") || raw.contains("ফোন লক করো") -> "lock_screen" to (if (hi) "फ़ोन लॉक।" else "Locked.")
             else -> null
         }
         if (globalAction != null) {

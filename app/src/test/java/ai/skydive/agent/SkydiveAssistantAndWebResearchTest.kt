@@ -14,7 +14,9 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.service.voice.VoiceInteractionSession
 import android.util.Base64
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.lifecycle.findViewTreeViewModelStoreOwner
 import androidx.savedstate.findViewTreeSavedStateRegistryOwner
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
@@ -105,6 +107,8 @@ class SkydiveAssistantAndWebResearchTest {
         assertNotNull(contentView)
         assertNotNull(contentView.findViewTreeLifecycleOwner())
         assertNotNull(contentView.findViewTreeSavedStateRegistryOwner())
+        assertNotNull(contentView.findViewTreeViewModelStoreOwner())
+        assertNotNull(contentView.findViewTreeOnBackPressedDispatcherOwner())
 
         val insets = VoiceInteractionSession.Insets()
         val rect = Rect(20, 1100, 1060, 2100)
@@ -121,6 +125,31 @@ class SkydiveAssistantAndWebResearchTest {
         Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         session.onDestroy()
         assertFalse(McpState.assistantSheetVisible.value)
+    }
+
+    @Test
+    fun multiRegionTouchableInsetsAllowPassThroughInEmptyGaps() {
+        val session = JarvisVoiceInteractionSession(context)
+        val closeRect = Rect(930, 80, 1050, 200)
+        val orbRect = Rect(260, 740, 820, 1300)
+        val dockRect = Rect(48, 2040, 1032, 2240)
+        val emptyRect = Rect(0, 0, 0, 0)
+
+        session.updateTouchableRegions(listOf(closeRect, emptyRect, orbRect, dockRect))
+        val insets = VoiceInteractionSession.Insets()
+        session.onComputeInsets(insets)
+
+        assertEquals(VoiceInteractionSession.Insets.TOUCHABLE_INSETS_REGION, insets.touchableInsets)
+        val activeRegions = session.currentTouchableRegions()
+        assertEquals(listOf(closeRect, orbRect, dockRect), activeRegions)
+        assertTrue(JarvisVoiceInteractionSession.isPointInTouchableRegions(activeRegions, closeRect.centerX(), closeRect.centerY()))
+        assertTrue(JarvisVoiceInteractionSession.isPointInTouchableRegions(activeRegions, orbRect.centerX(), orbRect.centerY()))
+        assertTrue(JarvisVoiceInteractionSession.isPointInTouchableRegions(activeRegions, dockRect.centerX(), dockRect.centerY()))
+        // Gaps between floating chrome must stay transparent to touches so Home screen remains interactive
+        assertFalse(JarvisVoiceInteractionSession.isPointInTouchableRegions(activeRegions, 80, 400))
+        assertFalse(JarvisVoiceInteractionSession.isPointInTouchableRegions(activeRegions, 120, 1600))
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        session.onDestroy()
     }
 
     @Test

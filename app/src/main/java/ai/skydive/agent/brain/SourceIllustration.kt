@@ -42,7 +42,41 @@ internal object SourceIllustration {
         return secondary
     }
 
-    private fun left(end:Long) = ((end-System.nanoTime())/1_000_000).coerceIn(0,2500).toInt()
+    private val imgTags = Regex("""(?is)<img\b[^>]{1,4096}>""")
+    private val imgSrcAttr = Regex("""(?i)\b(?:src|data-src|data-original)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))""")
+
+    internal fun metadataAll(html:String, page:String, maxCount:Int = 4):List<String> {
+        val found = LinkedHashSet<String>()
+        val snippet = html.take(256*1024)
+        for (tag in tags.findAll(snippet)) {
+            val attrs=attributes.findAll(tag.value).associate {
+                it.groupValues[1].lowercase() to it.groupValues.drop(2).firstOrNull(String::isNotEmpty).orEmpty().trim()
+            }
+            val kind=(attrs["property"] ?: attrs["name"])?.lowercase()
+            if (kind !in setOf("og:image","og:image:secure_url","og:image:url","twitter:image","twitter:image:src")) continue
+            val raw=attrs["content"]?.replace("&amp;","&",true)?.replace("&#38;","&")?.takeIf { it.isNotBlank() } ?: continue
+            val absolute=runCatching { URI(page).resolve(raw).toASCIIString() }.getOrNull()?.let(::publicUrl) ?: continue
+            found += absolute
+            if (found.size >= maxCount) return found.toList()
+        }
+        for (tag in imgTags.findAll(snippet)) {
+            if (found.size >= maxCount) break
+            val srcMatch = imgSrcAttr.find(tag.value) ?: continue
+            val raw = srcMatch.groupValues.drop(1).firstOrNull(String::isNotEmpty).orEmpty().trim()
+                .replace("&amp;", "&", true).replace("&#38;", "&")
+            if (raw.isBlank() || raw.startsWith("data:", true)) continue
+            val low = raw.lowercase()
+            if (low.endsWith(".svg") || low.contains(".svg?") || low.contains("favicon") ||
+                low.contains("sprite") || low.contains("pixel") || low.contains("1x1") ||
+                low.contains("logo") || low.contains("icon") || low.contains("badge")
+            ) continue
+            val absolute = runCatching { URI(page).resolve(raw).toASCIIString() }.getOrNull()?.let(::publicUrl) ?: continue
+            found += absolute
+        }
+        return found.toList()
+    }
+
+    private fun left(end:Long) = ((end-System.nanoTime())/1_000_000).coerceIn(0,3200).toInt()
     private fun get(start:String,end:Long,type:String,limit:Int):Pair<String,ByteArray>? {
         var next=start
         repeat(5) {
@@ -96,6 +130,40 @@ internal object SourceIllustration {
         return if(out.size() in 200..650000) "data:image/jpeg;base64,"+Base64.encodeToString(out.toByteArray(),Base64.NO_WRAP) else null
     }
 
+    suspend fun fetchOgImagesFromUrls(urls:List<String>, maxCount:Int = 8):List<String> {
+        val end=System.nanoTime()+3_200_000_000L
+        val target = maxCount.coerceIn(1, 10)
+        val jobs=urls.mapNotNull(::publicUrl).distinct().take(8).map { url ->
+            worker.async {
+                runCatching {
+                    val (final,html)=get(url,end,"text/html",224*1024) ?: return@runCatching emptyList()
+                    val htmlStr = html.toString(Charsets.UTF_8)
+                    val candidates = buildList {
+                        metadata(htmlStr, final)?.let(::add)
+                        metadataAll(htmlStr, final, maxCount = 3).forEach { if (it !in this) add(it) }
+                    }.take(3)
+                    candidates.mapNotNull { imgUrl ->
+                        if (left(end) <= 60) null else bitmap(imgUrl, end)
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
+        return try {
+            withTimeoutOrNull(3200) {
+                val collected = LinkedHashSet<String>()
+                for (job in jobs) {
+                    if (left(end) <= 60 || collected.size >= target) break
+                    val list = runCatching { job.await() }.getOrDefault(emptyList())
+                    for (img in list) {
+                        collected += img
+                        if (collected.size >= target) break
+                    }
+                }
+                collected.toList()
+            }.orEmpty()
+        } finally { jobs.forEach { it.cancel() } }
+    }
+
     suspend fun fetchOgImageFromUrls(urls:List<String>):String? {
         val end=System.nanoTime()+2_500_000_000L
         val jobs=urls.mapNotNull(::publicUrl).distinct().take(3).map { url ->
@@ -119,24 +187,30 @@ internal object SourceIllustration {
         } finally { jobs.forEach { it.cancel() } }
     }
 
-    suspend fun commons(subject:String):Pair<String,String>? {
-        val end=System.nanoTime()+2_500_000_000L
+    suspend fun commonsMultiple(subject:String, maxCount:Int = 6):List<Pair<String,String>> {
+        val end=System.nanoTime()+3_000_000_000L
+        val target = maxCount.coerceIn(1, 10)
         val query=URLEncoder.encode("filetype:bitmap "+subject.take(120),"UTF-8")
-        val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=4&gsrsearch=$query&prop=imageinfo&iiprop=url&iiurlwidth=1000"
+        val url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=12&gsrsearch=$query&prop=imageinfo&iiprop=url&iiurlwidth=1000"
         val job=worker.async { runCatching {
-            val doc=get(url,end,"application/json",160000)?.second ?: return@runCatching null
-            val pages=Json.parseToJsonElement(doc.toString(Charsets.UTF_8)).jsonObject["query"]?.jsonObject?.get("pages")?.jsonArray ?: return@runCatching null
+            val doc=get(url,end,"application/json",200000)?.second ?: return@runCatching emptyList()
+            val pages=Json.parseToJsonElement(doc.toString(Charsets.UTF_8)).jsonObject["query"]?.jsonObject?.get("pages")?.jsonArray ?: return@runCatching emptyList()
+            val results = ArrayList<Pair<String,String>>()
             for (page in pages) {
+                if (results.size >= target || left(end) <= 60) break
                 val p=page.jsonObject
                 val title=p["title"]?.jsonPrimitive?.content?.removePrefix("File:") ?: continue
                 if (!RichExplanationHub.isTitleRelevantToTopic(subject,title)) continue
                 val item=p["imageinfo"]?.jsonArray?.firstOrNull()?.jsonObject ?: continue
                 val source=item["descriptionurl"]?.jsonPrimitive?.content?.takeIf { it.startsWith("https://commons.wikimedia.org/") } ?: continue
                 val thumb=item["thumburl"]?.jsonPrimitive?.content?.takeIf { it.startsWith("https://upload.wikimedia.org/") } ?: continue
-                bitmap(thumb,end)?.let { return@runCatching it to source }
+                bitmap(thumb,end)?.let { results.add(it to source) }
             }
-            null
-        }.getOrNull() }
-        return try { withTimeoutOrNull(2500) { job.await() } } finally { job.cancel() }
+            results
+        }.getOrDefault(emptyList()) }
+        return try { withTimeoutOrNull(3000) { job.await() }.orEmpty() } finally { job.cancel() }
     }
+
+    suspend fun commons(subject:String):Pair<String,String>? =
+        commonsMultiple(subject, maxCount = 1).firstOrNull()
 }

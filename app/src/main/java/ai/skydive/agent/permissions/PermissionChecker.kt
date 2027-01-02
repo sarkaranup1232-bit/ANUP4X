@@ -30,7 +30,11 @@ data class SkydivePermissionsState(
     val notificationReader: Boolean = false,
     val batteryUnrestricted: Boolean = false,
     val deviceAdmin: Boolean = false,
-    val usageAccess: Boolean = false
+    val usageAccess: Boolean = false,
+    val camera: Boolean = false,
+    val location: Boolean = false,
+    val defaultAssistant: Boolean = false,
+    val mediaProjectionActive: Boolean = false
 ) {
     val canContinue: Boolean
         get() = if (!ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL) {
@@ -71,15 +75,19 @@ object PermissionChecker {
         } else {
             true
         },
-        contacts = false,
-        callPhone = false,
-        writeSettings = false,
-        dndPolicy = false,
+        contacts = hasPermission(context, Manifest.permission.READ_CONTACTS),
+        callPhone = hasPermission(context, Manifest.permission.CALL_PHONE),
+        writeSettings = Settings.System.canWrite(context),
+        dndPolicy = isDndPolicyGranted(context),
         sendSms = false,
-        notificationReader = false,
+        notificationReader = SkydiveNotificationService.isEnabled(context),
         batteryUnrestricted = isIgnoringBatteryOptimizations(context),
         deviceAdmin = isDeviceAdminActive(context),
-        usageAccess = ai.skydive.agent.intelligence.UsageIntelligenceManager.hasUsageAccess(context)
+        usageAccess = ai.skydive.agent.intelligence.UsageIntelligenceManager.hasUsageAccess(context),
+        camera = hasPermission(context, Manifest.permission.CAMERA),
+        location = hasPermission(context, Manifest.permission.ACCESS_FINE_LOCATION),
+        defaultAssistant = ai.skydive.agent.assistant.DefaultAssistantManager.status(context).isDefault,
+        mediaProjectionActive = ai.skydive.agent.service.McpState.screenShareActive.value
     )
 
     fun hasAllFilesOrMedia(context: Context): Boolean {
@@ -193,6 +201,7 @@ object PermissionChecker {
     }
 
     fun openWriteSettings(context: Context) {
+        pauseOverlayForSystemSettings(context)
         runCatching {
             context.startActivity(
                 Intent(
@@ -204,6 +213,7 @@ object PermissionChecker {
     }
 
     fun openDndSettings(context: Context) {
+        pauseOverlayForSystemSettings(context)
         runCatching {
             context.startActivity(
                 Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
@@ -213,6 +223,7 @@ object PermissionChecker {
     }
 
     fun openNotificationReaderSettings(context: Context) {
+        pauseOverlayForSystemSettings(context)
         SkydiveNotificationService.openSettings(context)
     }
 
@@ -222,6 +233,7 @@ object PermissionChecker {
     }.getOrDefault(false)
 
     fun openBatteryOptimizationSettings(context: Context) {
+        pauseOverlayForSystemSettings(context)
         val intent = Intent(
             Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
             Uri.parse("package:${context.packageName}")

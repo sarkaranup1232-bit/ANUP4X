@@ -76,13 +76,18 @@ internal class SkydiveCursorView(context: Context) : FrameLayout(context) {
             color = Color.parseColor("#CC38BDF8")
         }
 
+        private val sparklePen = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = Color.parseColor("#FDE68A")
+        }
+
         override fun onDraw(canvas: Canvas) {
             if (glideProgress >= 0.99f || !startX.isFinite() || !destX.isFinite()) return
             val fade = (1f - glideProgress).coerceIn(0f, 1f)
-            glowPen.alpha = (95 * fade).toInt()
-            corePen.alpha = (220 * fade).toInt()
+            glowPen.alpha = (110 * fade).toInt()
+            corePen.alpha = (230 * fade).toInt()
             trailPath.reset()
-            val t0 = (glideProgress - 0.42f).coerceAtLeast(0f)
+            val t0 = (glideProgress - 0.48f).coerceAtLeast(0f)
             val steps = 12
             for (i in 0..steps) {
                 val t = t0 + (glideProgress - t0) * (i / steps.toFloat())
@@ -90,6 +95,10 @@ internal class SkydiveCursorView(context: Context) : FrameLayout(context) {
                 val px = u * u * startX + 2f * u * t * ctrlX + t * t * destX
                 val py = u * u * startY + 2f * u * t * ctrlY + t * t * destY
                 if (i == 0) trailPath.moveTo(px, py) else trailPath.lineTo(px, py)
+                if (i in listOf(3, 6, 9)) {
+                    sparklePen.alpha = (210 * fade * (i / steps.toFloat())).toInt().coerceIn(0, 255)
+                    canvas.drawCircle(px + ((i - 6) * 2.2f * d), py - ((i % 2) * 3f * d), 2.1f * d, sparklePen)
+                }
             }
             canvas.drawPath(trailPath, glowPen)
             canvas.drawPath(trailPath, corePen)
@@ -100,14 +109,19 @@ internal class SkydiveCursorView(context: Context) : FrameLayout(context) {
         private val pen = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
         override fun onDraw(canvas: Canvas) {
-            val r = 22f * d
-            val primary = if (rippleLongPress) Color.parseColor("#A78BFA") else Color.parseColor("#38BDF8")
+            val r = 24f * d
+            val innerR = 13f * d
+            val primary = if (rippleLongPress) Color.parseColor("#A855F7") else Color.parseColor("#06B6D4")
+            val secondary = Color.parseColor("#EC4899")
             pen.color = Color.parseColor("#99050B14")
             pen.strokeWidth = 4.4f * d
             canvas.drawCircle(width / 2f, height / 2f, r, pen)
             pen.color = primary
             pen.strokeWidth = 2.6f * d
             canvas.drawCircle(width / 2f, height / 2f, r, pen)
+            pen.color = secondary
+            pen.strokeWidth = 1.9f * d
+            canvas.drawCircle(width / 2f, height / 2f, innerR, pen)
         }
     }
 
@@ -115,23 +129,23 @@ internal class SkydiveCursorView(context: Context) : FrameLayout(context) {
         private val arrowPath = Path()
         private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 5.4f * d
+            strokeWidth = 6.2f * d
             strokeJoin = Paint.Join.ROUND
-            color = Color.parseColor("#7738BDF8")
+            color = Color.parseColor("#9906B6D4")
         }
         private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 2.4f * d
+            strokeWidth = 2.8f * d
             strokeJoin = Paint.Join.ROUND
-            color = Color.parseColor("#F0050B14")
+            color = Color.parseColor("#E6F0F9FF")
         }
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#F0F9FF")
+            color = Color.parseColor("#E6A855F7")
         }
         private val corePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            color = Color.parseColor("#38BDF8")
+            color = Color.parseColor("#FDE68A")
         }
 
         override fun onDraw(canvas: Canvas) {
@@ -142,8 +156,8 @@ internal class SkydiveCursorView(context: Context) : FrameLayout(context) {
             arrowPath.lineTo(26f * d, 13.8f * d)
             arrowPath.close()
             canvas.drawPath(arrowPath, glowPaint)
-            canvas.drawPath(arrowPath, rimPaint)
             canvas.drawPath(arrowPath, fillPaint)
+            canvas.drawPath(arrowPath, rimPaint)
             canvas.drawCircle(15.2f * d, 15.8f * d, 2.2f * d, corePaint)
         }
     }

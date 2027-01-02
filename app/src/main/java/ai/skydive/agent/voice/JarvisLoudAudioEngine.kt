@@ -64,6 +64,7 @@ class JarvisLoudAudioEngine(
         private const val IDLE_KEEPALIVE_INTERVAL_MS = 20_000L
         private const val STARTUP_DISCARD_FRAMES = 2
         internal const val SPEECH_ONSET_FRAMES = 2
+        internal const val NEAR_FIELD_ONSET_FRAMES = 3
         internal const val HANGOVER_FRAMES = 14 // 14 * 20ms = 280ms ultra-snappy end-of-turn
         private const val UPLINK_BATCH_FRAMES = 1 // 20ms real-time uplink frames (zero batching lag)
         private const val PRE_ROLL_FRAMES = 10 // 10 * 20ms = 200ms pre-roll ring buffer
@@ -117,7 +118,8 @@ class JarvisLoudAudioEngine(
             }
         }
 
-        internal fun speechThreshold(floor: Double) = maxOf(220.0, floor * 2.2).coerceAtMost(1300.0)
+        internal fun speechThreshold(floor: Double) = maxOf(220.0, floor * 2.2).coerceAtMost(1400.0)
+        internal fun nearFieldSpeechThreshold(floor: Double) = maxOf(460.0, floor * 3.1).coerceAtMost(2400.0)
 
         // Only a successful PCM write may advance the deadline. A stalled DAC counter
         // must never push it into the future again when the microphone polls.
@@ -716,11 +718,13 @@ class JarvisLoudAudioEngine(
                 }
 
                 val speakerActive = isSpeakerPhysicallyPlaying() || LiveFeedbackAcoustics.audible()
-                val gateThreshold = speechThreshold(noiseFloorRms)
-                val isVocalZcr = zcr in 0.015f..0.44f
-                val isVoiceFrame = rmsRaw >= gateThreshold && isVocalZcr
-                if (gateOpenFramesLeft == 0 && !speakerActive && !isVoiceFrame && rmsRaw < 850.0) {
-                    noiseFloorRms = noiseFloorRms * 0.95 + rmsRaw * 0.05
+                val holdThreshold = speechThreshold(noiseFloorRms)
+                val onsetThreshold = nearFieldSpeechThreshold(noiseFloorRms)
+                val activeThreshold = if (gateOpenFramesLeft > 0) holdThreshold else onsetThreshold
+                val isVocalZcr = zcr in 0.018f..0.38f
+                val isVoiceFrame = rmsRaw >= activeThreshold && isVocalZcr
+                if (gateOpenFramesLeft == 0 && !speakerActive && !isVoiceFrame && rmsRaw < 1800.0) {
+                    noiseFloorRms = noiseFloorRms * 0.94 + rmsRaw * 0.06
                 }
 
                 if (speakerActive) {
@@ -782,7 +786,7 @@ class JarvisLoudAudioEngine(
                     preRollWrite = (preRollWrite + 1) % preRollSize
                     if (preRollCount < preRollSize) preRollCount++
 
-                    if (consecutiveVoiceFrames >= SPEECH_ONSET_FRAMES) {
+                    if (consecutiveVoiceFrames >= NEAR_FIELD_ONSET_FRAMES) {
                         val start = preRollStart(preRollWrite, preRollCount, preRollSize)
                         for (i in 0 until preRollCount) {
                             enqueueSpeechFrame(preRoll[(start + i) % preRollSize], frameBytes)

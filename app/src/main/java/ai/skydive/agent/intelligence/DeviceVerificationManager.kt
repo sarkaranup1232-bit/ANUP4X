@@ -115,8 +115,40 @@ object DeviceVerificationManager {
                 VerificationItem(
                     id = "notifications",
                     title = "Notifications",
-                    status = if (perms.backgroundAlert) VerificationStatus.PASS else VerificationStatus.LIMITED,
-                    detail = if (perms.backgroundAlert) "Active for live call status" else "Optional notification access"
+                    status = if (perms.backgroundAlert) VerificationStatus.PASS else VerificationStatus.NEEDS_PERMISSION,
+                    detail = if (perms.backgroundAlert) "Active for live alerts" else "Enable Notifications in Permissions"
+                )
+            )
+            add(
+                VerificationItem(
+                    id = "notification_reader",
+                    title = "Notification Reader (Read Aloud)",
+                    status = if (perms.notificationReader) VerificationStatus.PASS else VerificationStatus.NEEDS_PERMISSION,
+                    detail = if (perms.notificationReader) "Auto read-aloud active" else "Enable Notification Access to read messages aloud"
+                )
+            )
+            add(
+                VerificationItem(
+                    id = "write_settings",
+                    title = "Modify System Settings",
+                    status = if (perms.writeSettings) VerificationStatus.PASS else VerificationStatus.LIMITED,
+                    detail = if (perms.writeSettings) "Brightness & system write active" else "Optional: allow Modify System Settings"
+                )
+            )
+            add(
+                VerificationItem(
+                    id = "dnd_policy",
+                    title = "Do Not Disturb Access",
+                    status = if (perms.dndPolicy) VerificationStatus.PASS else VerificationStatus.LIMITED,
+                    detail = if (perms.dndPolicy) "DND mode switching active" else "Optional: allow Do Not Disturb access"
+                )
+            )
+            add(
+                VerificationItem(
+                    id = "battery_unrestricted",
+                    title = "Unrestricted Battery",
+                    status = if (perms.batteryUnrestricted) VerificationStatus.PASS else VerificationStatus.LIMITED,
+                    detail = if (perms.batteryUnrestricted) "Instant background wake ready" else "Set Battery to Unrestricted for fast wake"
                 )
             )
             add(

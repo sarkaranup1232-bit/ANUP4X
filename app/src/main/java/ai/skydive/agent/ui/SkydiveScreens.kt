@@ -62,6 +62,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Assistant
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Call
@@ -806,6 +808,12 @@ fun PermissionsScreen(
     onRequestDeviceAdmin: () -> Unit = {},
     usageAccessGranted: Boolean = false,
     onRequestUsageAccess: () -> Unit = {},
+    onRequestNotificationReader: () -> Unit = {},
+    onRequestWriteSettings: () -> Unit = {},
+    onRequestDnd: () -> Unit = {},
+    onRequestBatteryUnrestricted: () -> Unit = {},
+    onRequestCallPhone: () -> Unit = {},
+    onRequestContacts: () -> Unit = {},
     onContinue: () -> Unit,
     onSkip: () -> Unit = onContinue
 ) {
@@ -862,16 +870,17 @@ fun PermissionsScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (showBack && !showOnboardingStep) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back",
-                                tint = MaterialTheme.colorScheme.onBackground
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
                     Text(
-                        text = "Simple Permissions",
+                        text = "System Permissions",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -891,7 +900,7 @@ fun PermissionsScreen(
 
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "Only the essentials — no calls, SMS, contacts, or storage access needed.",
+                text = "Voice, Screen Control, Notification Read-Aloud, Default Assistant & System Controls.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1047,6 +1056,94 @@ fun PermissionsScreen(
                 description = "Read real most-used apps & screen time locally — never uploaded",
                 granted = usageAccessGranted,
                 onClick = onRequestUsageAccess
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.NotificationsActive,
+                title = "Notification Reader (Auto Read Aloud)",
+                description = "Read incoming WhatsApp & app notifications aloud automatically",
+                granted = permissions.notificationReader,
+                onClick = onRequestNotificationReader
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.Tune,
+                title = "Modify System Settings",
+                description = "Adjust brightness, rotation & system preferences on voice command",
+                granted = permissions.writeSettings,
+                onClick = onRequestWriteSettings
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.DarkMode,
+                title = "Do Not Disturb Access",
+                description = "Toggle Do Not Disturb / Silent mode cleanly by voice",
+                granted = permissions.dndPolicy,
+                onClick = onRequestDnd
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.BatteryChargingFull,
+                title = "Unrestricted Battery",
+                description = "Keep instant voice response & background assistant awake without delay",
+                granted = permissions.batteryUnrestricted,
+                onClick = onRequestBatteryUnrestricted
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.Call,
+                title = "Phone Calling",
+                description = "Place calls quickly when you ask by name or number",
+                granted = permissions.callPhone,
+                onClick = onRequestCallPhone
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.Contacts,
+                title = "Contacts",
+                description = "Look up contact names when you ask Mousumi to call or message someone",
+                granted = permissions.contacts,
+                onClick = onRequestContacts
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            val shareActiveNow by McpState.screenShareActive.collectAsState()
+            val borderLightOnNow by McpState.borderLightEnabled.collectAsState()
+            PermissionCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = if (shareActiveNow) "Live Screen Share (Active • Tap to Stop)" else "Live Screen Share (MediaProjection)",
+                description = "See & act on screen in real time with Gemini Vision. Password fields stay masked.",
+                granted = shareActiveNow,
+                onClick = {
+                    if (ai.skydive.agent.vision.ScreenShareManager.isSharing()) {
+                        ai.skydive.agent.vision.ScreenShareManager.stopSharing(app)
+                    } else {
+                        ai.skydive.agent.vision.ScreenShareManager.requestConsentFromOverlay(app)
+                    }
+                }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.AutoAwesome,
+                title = if (borderLightOnNow) "Feathered Neon Border Light (ON)" else "Feathered Neon Border Light (OFF)",
+                description = "Non-blocking cyan/violet/magenta/gold glow around screen edges reacting to voice",
+                granted = borderLightOnNow,
+                onClick = { McpState.setBorderLightEnabled(!borderLightOnNow) }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.CameraAlt,
+                title = "Camera (Optional Live Vision)",
+                description = "Lets Mousumi look through the camera only when you explicitly ask",
+                granted = permissions.camera,
+                onClick = { ai.skydive.agent.permissions.PermissionChecker.openAppInfoSettings(app) }
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            PermissionCard(
+                icon = Icons.Rounded.LocationOn,
+                title = "Location (Optional Weather & SOS)",
+                description = "Provides local weather and SOS help only when requested",
+                granted = permissions.location,
+                onClick = { ai.skydive.agent.permissions.PermissionChecker.openAppInfoSettings(app) }
             )
             verifyReport?.let { report ->
                 Spacer(modifier = Modifier.height(12.dp))
@@ -1618,10 +1715,10 @@ internal fun SpeakerPickerBottomSheet(
                                         return@pressBounce
                                     }
                                     previewingSpeakerId = sp.id
-                                    val sample = if (voiceLanguage == VoiceLanguagePref.HI_IN) {
-                                        "नमस्ते! मैं ${sp.name} हूँ, क्या मैं ऐसे बोलूँ?"
-                                    } else {
-                                        "Hi! I'm ${sp.name}. How does this sound?"
+                                    val sample = when (voiceLanguage) {
+                                        VoiceLanguagePref.BN_IN -> "নমস্কার! আমি ${sp.name}, এই ভয়েসটি কি ঠিক আছে?"
+                                        VoiceLanguagePref.HI_IN -> "नमस्ते! मैं ${sp.name} हूँ, क्या मैं ऐसे बोलूँ?"
+                                        else -> "Hi! I'm ${sp.name}. How does this sound?"
                                     }
                                     uiScope.launch {
                                         val (wav, err) = withContext(Dispatchers.IO) {
@@ -1671,10 +1768,10 @@ internal fun SpeakerPickerBottomSheet(
                         SmartVoiceKeyHub.stopPreview()
                         previewingSpeakerId = null
                         SmartVoiceKeyHub.applyAndActivateSelection(context, pickerKey, chosen)
-                        val greeting = if (voiceLanguage == VoiceLanguagePref.HI_IN) {
-                            "सेट हो गया! अब मैं ${chosen.name} की आवाज़ में बोल रहा हूँ।"
-                        } else {
-                            "All set! I'm using ${chosen.name} now."
+                        val greeting = when (voiceLanguage) {
+                            VoiceLanguagePref.BN_IN -> "সব সেট হয়ে গেছে! এখন আমি ${chosen.name} ভয়েসে কথা বলছি।"
+                            VoiceLanguagePref.HI_IN -> "सेट हो गया! अब मैं ${chosen.name} की आवाज़ में बोल रहा हूँ।"
+                            else -> "All set! I'm using ${chosen.name} now."
                         }
                         onConfirmed(chosen, greeting)
                     }
@@ -1903,10 +2000,10 @@ fun ConnectedHomeScreen(
     }
 
     val voiceHintChips = remember {
-        listOf("Who is Elon Musk?", "Open YouTube", "Hi Deepx!")
+        listOf("আমার মৌসুমীকে ডাক", "Open YouTube", "Hi Mousumi!")
     }
     val chatStarterChips = remember {
-        listOf("Who is Elon Musk?", "Explain black holes", "Hi Deepx!")
+        listOf("GF মোড on কর", "Explain black holes", "Hi Mousumi!")
     }
 
     val isDarkStudio = MaterialTheme.colorScheme.background.luminance() < 0.45f
@@ -5211,6 +5308,7 @@ private fun LivingVoiceOrbPanel(
     val voiceLangPref by McpState.voiceLanguage.collectAsState()
     val shortLangTag = when (voiceLangPref) {
         VoiceLanguagePref.AUTO -> "AUTO"
+        VoiceLanguagePref.BN_IN -> "BN"
         VoiceLanguagePref.EN_IN -> "EN"
         VoiceLanguagePref.HI_IN -> "HI"
     }
@@ -5444,11 +5542,11 @@ private fun LivingVoiceOrbPanel(
                 else -> Icons.Rounded.Call
             }
             val ctaLabel = when {
-                isPaused -> "Resume Deepx"
+                isPaused -> "Resume Mousumi"
                 orbState == VoiceOrbState.LISTENING -> "Live · Tap to Open"
                 orbState == VoiceOrbState.THINKING -> "Thinking… · Cancel"
                 orbState == VoiceOrbState.SPEAKING -> "Interrupt"
-                else -> "Talk to Deepx"
+                else -> "Talk to Mousumi"
             }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -5863,8 +5961,8 @@ private fun AnimatedLiveCaptionCard(
         isPaused -> "Paused"
         orbState == VoiceOrbState.LISTENING -> "I'm listening"
         orbState == VoiceOrbState.THINKING -> "Thinking"
-        orbState == VoiceOrbState.SPEAKING -> "Deepx is speaking"
-        else -> if (ownerName.isNotEmpty()) "Here for you, $ownerName" else "Your personal assistant"
+        orbState == VoiceOrbState.SPEAKING -> "Mousumi is speaking"
+        else -> if (ownerName.isNotEmpty()) "Here for you, $ownerName" else "Your personal companion"
     }
     val offlineText by ai.skydive.agent.brain.HybridJarvisBrain.streamingReply.collectAsState()
     val thinkingStage = if (orbState == VoiceOrbState.THINKING && !isPaused) {
@@ -5872,7 +5970,7 @@ private fun AnimatedLiveCaptionCard(
     } else ""
     val displayCaption = when {
         orbState == VoiceOrbState.THINKING && !isPaused -> offlineText.ifBlank { thinkingStage }
-        orbState == VoiceOrbState.IDLE && !isPaused && (caption.isBlank() || caption.equals("Tap to talk anytime", ignoreCase = true) || caption.equals("Jarvis ready", ignoreCase = true) || caption.equals("Deepx ready", ignoreCase = true)) ->
+        orbState == VoiceOrbState.IDLE && !isPaused && (caption.isBlank() || caption.equals("Tap to talk anytime", ignoreCase = true) || caption.equals("Jarvis ready", ignoreCase = true) || caption.equals("Deepx ready", ignoreCase = true) || caption.equals("Mousumi ready", ignoreCase = true)) ->
             if (ownerName.isNotEmpty()) "Ask anything, $ownerName — I remember your context." else "Ask anything — I remember your context."
         else -> caption
     }
@@ -6615,7 +6713,7 @@ private fun DirectChatPanel(
                                         .background(SoftGreen)
                                 )
                                 Text(
-                                    text = "Deepx",
+                                    text = "Mousumi",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -6784,7 +6882,7 @@ private fun DirectChatPanel(
                 OutlinedTextField(
                     value = draftText,
                     onValueChange = onDraftChange,
-                    placeholder = { Text("Ask Deepx anything…") },
+                    placeholder = { Text("Ask Mousumi anything…") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(

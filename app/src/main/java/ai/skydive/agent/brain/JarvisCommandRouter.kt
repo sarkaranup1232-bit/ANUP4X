@@ -122,6 +122,15 @@ object JarvisCommandRouter {
         val trimmed = ScreenCommands.clean(ai.skydive.agent.voice.JarvisPlan.command(rawText))
         if (trimmed.isEmpty()) return
         if (ai.skydive.agent.core.JarvisPolicy.sleeping) return
+        ai.skydive.agent.core.MousumiGfPersonaEngine.detectModeSwitch(rawText)?.let { gfSwitch ->
+            JarvisSessionManager.recordRoutingLatency((System.nanoTime() - routingStartNs) / 1_000_000L)
+            callbacks.onBargeIn()
+            val reply = ai.skydive.agent.core.MousumiGfPersonaEngine.applyModeSwitch(context, gfSwitch)
+            JarvisContextMemory.recordTurn(trimmed, reply, "mousumi_mode_${gfSwitch.name.lowercase()}")
+            emitReply(trimmed, reply, source, fastSpeech = true, callbacks = callbacks)
+            callbacks.onStateUpdated()
+            return
+        }
         ai.skydive.agent.automation.MistakeRuleEngine.detectAndLearnCorrection(
             trimmed,
             ai.skydive.agent.accessibility.SkydiveAccessibilityService.foregroundPackage()
@@ -568,7 +577,11 @@ object JarvisCommandRouter {
                 return
             }
             lease.let { ExecutionControlGate.finishBlocked(it, "no_brain_ready") }
-            val hint = QwenLocalHub.friendlySetupHint(context, hindi = hindi)
+            val hint = if (McpState.gfModeActive.value || AgentPrefs.isGfModeActive(context)) {
+                ai.skydive.agent.core.MousumiGfPersonaEngine.generateLocalGfReply(context, trimmed)
+            } else {
+                QwenLocalHub.friendlySetupHint(context, hindi = hindi)
+            }
             McpState.setOrbState(VoiceOrbState.IDLE)
             emitReply(trimmed, hint, source, fastSpeech = true, callbacks = callbacks)
             return
@@ -661,7 +674,11 @@ object JarvisCommandRouter {
 
         lease.let { ExecutionControlGate.finishBlocked(it, "unhandled") }
         delay(20L)
-        val fallbackMsg = QwenLocalHub.friendlySetupHint(context, hindi = hindi)
+        val fallbackMsg = if (McpState.gfModeActive.value || AgentPrefs.isGfModeActive(context)) {
+            ai.skydive.agent.core.MousumiGfPersonaEngine.generateLocalGfReply(context, trimmed)
+        } else {
+            QwenLocalHub.friendlySetupHint(context, hindi = hindi)
+        }
         McpState.setOrbState(VoiceOrbState.IDLE)
         emitReply(trimmed, fallbackMsg, source, fastSpeech = true, callbacks = callbacks)
     }

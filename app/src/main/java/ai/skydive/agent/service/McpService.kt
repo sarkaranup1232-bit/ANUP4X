@@ -184,6 +184,35 @@ object McpState {
         _assistantSheetVisible.value = visible
     }
 
+    private val _borderLightEnabled = MutableStateFlow(true)
+    val borderLightEnabled: StateFlow<Boolean> = _borderLightEnabled.asStateFlow()
+
+    fun setBorderLightEnabled(enabled: Boolean) {
+        _borderLightEnabled.value = enabled
+    }
+
+    private val _screenShareActive = MutableStateFlow(false)
+    val screenShareActive: StateFlow<Boolean> = _screenShareActive.asStateFlow()
+
+    private val _screenShareStatusLabel = MutableStateFlow("")
+    val screenShareStatusLabel: StateFlow<String> = _screenShareStatusLabel.asStateFlow()
+
+    fun setScreenShareActive(active: Boolean, label: String = "") {
+        _screenShareActive.value = active
+        _screenShareStatusLabel.value = if (active) {
+            label.ifBlank { "Sharing Screen • Tap to Stop" }
+        } else {
+            ""
+        }
+    }
+
+    private val _pointerStatusChip = MutableStateFlow("")
+    val pointerStatusChip: StateFlow<String> = _pointerStatusChip.asStateFlow()
+
+    fun setPointerStatusChip(label: String) {
+        _pointerStatusChip.value = label
+    }
+
     private val _accessibilityConnected = MutableStateFlow(false)
     val accessibilityConnected: StateFlow<Boolean> = _accessibilityConnected.asStateFlow()
 
@@ -314,6 +343,20 @@ object McpState {
         _fontPreset.value = clean
     }
 
+    private val _gfModeActive = MutableStateFlow(false)
+    val gfModeActive: StateFlow<Boolean> = _gfModeActive.asStateFlow()
+
+    fun setGfModeActive(active: Boolean) {
+        _gfModeActive.value = active
+    }
+
+    private val _gfMoodState = MutableStateFlow(ai.skydive.agent.core.MousumiGfMoodState())
+    val gfMoodState: StateFlow<ai.skydive.agent.core.MousumiGfMoodState> = _gfMoodState.asStateFlow()
+
+    fun updateGfMoodState(state: ai.skydive.agent.core.MousumiGfMoodState) {
+        _gfMoodState.value = state
+    }
+
     private val replyWaitLock = Object()
     @Volatile
     private var lastReplySeq: Long = 0L
@@ -370,7 +413,7 @@ object McpState {
         _speakAmplitude.value = amp.coerceIn(0f, 1f)
     }
 
-    private val _caption = MutableStateFlow("Deepx ready")
+    private val _caption = MutableStateFlow("Mousumi ready")
     val caption: StateFlow<String> = _caption.asStateFlow()
 
     const val EXTRA_AURA_INTRO_REPLAY = "ai.skydive.agent.extra.AURA_INTRO_REPLAY"
@@ -1091,22 +1134,22 @@ class McpService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        if (ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL && McpState.isInLiveCall.value) {
+        if (McpState.isInLiveCall.value) {
             acquireWakeLock()
         }
         if (voiceStart) {
             voiceMonitor?.cancel()
             voiceMonitor = serviceScope.launch {
                 // Renew the bounded 5-min PARTIAL_WAKE_LOCK every 4 min strictly during an active live call
-                // so 24h calls never stall silently in Doze, while releasing immediately when the call ends.
+                // so continuous background listening never stalls in Doze, while releasing immediately on end.
                 while (!stopped() && McpState.isInLiveCall.value) {
-                    if (ai.skydive.agent.BuildConfig.ENABLE_SCREEN_CONTROL) renewWakeLock()
+                    renewWakeLock()
                     kotlinx.coroutines.delay(4L * 60L * 1000L)
                 }
                 releaseWakeLock()
                 if (bridgeRequested) promoteToForeground() else stopSelf()
             }
-            return START_NOT_STICKY
+            return if (McpState.isInLiveCall.value) START_STICKY else START_NOT_STICKY
         }
         val shouldRestart = intent?.action == ACTION_RESTART
         serviceExecutor.execute {
@@ -1118,7 +1161,7 @@ class McpService : Service() {
             }
             startServerIfNeeded()
         }
-        return START_NOT_STICKY
+        return if (bridgeRequested || McpState.isInLiveCall.value) START_STICKY else START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -1255,7 +1298,7 @@ class McpService : Service() {
         val hasMic = androidx.core.content.ContextCompat.checkSelfPermission(
             this, android.Manifest.permission.RECORD_AUDIO
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val usingMic = hasMic && ai.skydive.agent.voice.JarvisSessionManager.isSessionActive()
+        val usingMic = hasMic && (ai.skydive.agent.voice.JarvisSessionManager.isSessionActive() || McpState.isInLiveCall.value)
         var type = 0
         if (Build.VERSION.SDK_INT >= 30 && usingMic) type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (Build.VERSION.SDK_INT >= 34 && bridgeRequested) {
@@ -1296,8 +1339,8 @@ class McpService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_skydive_notif)
-            .setContentTitle("Deepx is ready")
-            .setContentText(if (live) "Live call in progress" else "Private MCP on 127.0.0.1:$port")
+            .setContentTitle(if (live) "Mousumi is listening" else "Mousumi is ready")
+            .setContentText(if (live) "Always-on background voice active — call anytime" else "Background voice ready · 127.0.0.1:$port")
             .setOngoing(true)
             .setSilent(true)
             .setOnlyAlertOnce(true)
@@ -1312,10 +1355,10 @@ class McpService : Service() {
             val mgr = getSystemService(NotificationManager::class.java)
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Deepx calls and connections",
+                "Mousumi background voice & connections",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Keeps your private Deepx connection ready silently."
+                description = "Keeps Mousumi ready in the background to respond fast when you speak."
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)

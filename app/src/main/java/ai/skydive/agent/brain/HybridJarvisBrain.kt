@@ -623,12 +623,21 @@ object HybridJarvisBrain {
         return screenMarkers.any { q.contains(it) }
     }
 
-    private fun buildOnDeviceSystemPrompt(context: Context, mode: AgentMode, cognitiveMode: CognitiveMode = CognitiveMode.CHAT): String =
-        ai.skydive.agent.core.JarvisIdentity.prompt(context) + "Match the user's language including Hinglish and Nepali. " +
+    private fun buildOnDeviceSystemPrompt(context: Context, mode: AgentMode, cognitiveMode: CognitiveMode = CognitiveMode.CHAT): String {
+        val base = if (McpState.gfModeActive.value || AgentPrefs.isGfModeActive(context)) {
+            ai.skydive.agent.core.MousumiGfPersonaEngine.buildGfLiveSystemPrompt(
+                context,
+                AgentPrefs.getUserDisplayOrDefaultName(context)
+            )
+        } else {
+            ai.skydive.agent.core.JarvisIdentity.prompt(context)
+        }
+        return base + "Match the user's language including Bengali, Hindi, and Hinglish. Call the user ${AgentPrefs.getUserDisplayOrDefaultName(context)}. " +
             "Never use stiff filler phrases like 'Great question!'. Give crisp, original, genuinely useful answers with vivid specifics when brainstorming or explaining. Admit uncertainty and never invent live data. " +
             IntelligenceDirector.craftDirectiveFor(cognitiveMode) + " " +
             if (mode == AgentMode.ACT) "For phone actions use one command per line: OPEN, TAP_TEXT, TYPE, SCROLL, TORCH, VOLUME, HOME, BACK. Never invent success."
             else "Explain steps only. Do not issue commands."
+    }
 
     private fun buildJarvisSystemPrompt(
         context: Context,
@@ -636,7 +645,8 @@ object HybridJarvisBrain {
         userMessage: String = "",
         cognitiveMode: CognitiveMode = IntelligenceDirector.classifyMode(userMessage)
     ): String {
-        val userName = AgentPrefs.getUserName(context).ifBlank { "yaar" }
+        val userName = AgentPrefs.getUserDisplayOrDefaultName(context)
+        val isGfMode = McpState.gfModeActive.value || AgentPrefs.isGfModeActive(context)
         val ownerBlock = AgentPrefs.ownerProfileSummary(context, compact = false)
         val memBlock = ai.skydive.agent.core.HighlightMemoryStore.getPromptDigest(context)
         val ctxBlock = JarvisContextMemory.buildCompactPromptContext()
@@ -648,9 +658,17 @@ object HybridJarvisBrain {
         val timeStr = SimpleDateFormat("EEE, d MMM yyyy h:mm a", Locale.US).format(Date())
         val modeName = if (mode == AgentMode.GUIDE) "VISUAL GUIDE (draw visual highlights only, never click risky targets)" else "PROACTIVE ASSIST (execute immediately; confirm only final send/call/pay/delete)"
         val craftDirective = IntelligenceDirector.craftDirectiveFor(cognitiveMode)
+        val personaHeader = if (isGfMode) {
+            ai.skydive.agent.core.MousumiGfPersonaEngine.buildGfLiveSystemPrompt(
+                context = context,
+                userName = userName
+            )
+        } else {
+            "${ai.skydive.agent.core.JarvisIdentity.prompt(context)} You are Mousumi (built by app developer ${ai.skydive.agent.core.MousumiGfPersonaEngine.DEVELOPER_NAME})."
+        }
 
         return """
-${ai.skydive.agent.core.JarvisIdentity.prompt(context)} User: $userName. Time: $timeStr. Mode: $modeName.$ownerSection
+$personaHeader User: $userName. Time: $timeStr. Mode: $modeName.$ownerSection
 
 ACTIVE COGNITIVE MODE:
 - $craftDirective

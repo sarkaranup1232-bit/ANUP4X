@@ -23,7 +23,7 @@ class PermissionsAndUpdateTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
 
     @Test
-    fun sideloadManifestHasOnlySimplePermissionsAndExportedAccessibilityService() {
+    fun manifestIncludesRequestedSystemPermissionsRecognitionAndNotificationServices() {
         val info = context.packageManager.getPackageInfo(
             context.packageName,
             PackageManager.GET_PERMISSIONS or PackageManager.GET_SERVICES
@@ -31,13 +31,11 @@ class PermissionsAndUpdateTest {
         val perms = info.requestedPermissions.orEmpty().map { it.substringAfterLast('.') }.toSet()
         val services = info.services.orEmpty()
 
-        // High-risk clutter permissions must NOT be declared in ANY build flavor
+        // Broad storage & SMS permissions must remain excluded for Google Play Policy compliance
         val forbiddenPerms = setOf(
-            "CALL_PHONE",
             "SEND_SMS",
             "READ_SMS",
             "RECEIVE_SMS",
-            "READ_CONTACTS",
             "MANAGE_EXTERNAL_STORAGE",
             "READ_MEDIA_IMAGES",
             "READ_MEDIA_VIDEO",
@@ -45,23 +43,36 @@ class PermissionsAndUpdateTest {
             "READ_MEDIA_VISUAL_USER_SELECTED",
             "READ_EXTERNAL_STORAGE",
             "WRITE_EXTERNAL_STORAGE",
-            "WRITE_SETTINGS",
-            "ACCESS_NOTIFICATION_POLICY",
-            "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
             "REQUEST_INSTALL_PACKAGES"
         )
         val unexpected = perms.intersect(forbiddenPerms)
-        assertTrue("Manifest should not declare removed permissions: $unexpected", unexpected.isEmpty())
+        assertTrue("Manifest must not declare Play-restricted storage/SMS permissions: $unexpected", unexpected.isEmpty())
 
-        // NotificationListenerService must not be declared (keeps permissions minimal & avoids extra restricted lock)
-        assertTrue(
-            "SkydiveNotificationService must not be registered in manifest",
-            services.none { it.name.endsWith("SkydiveNotificationService") }
-        )
-
-        // Core permissions present across flavors
+        // Core & requested system permissions present
         assertTrue("RECORD_AUDIO required for voice", "RECORD_AUDIO" in perms)
         assertTrue("POST_NOTIFICATIONS required for notifications", "POST_NOTIFICATIONS" in perms)
+        assertTrue("WRITE_SETTINGS required for system brightness/settings", "WRITE_SETTINGS" in perms)
+        assertTrue("ACCESS_NOTIFICATION_POLICY required for DND control", "ACCESS_NOTIFICATION_POLICY" in perms)
+        assertTrue("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS required for always-on assistant", "REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" in perms)
+        assertTrue("CALL_PHONE required for calling actions", "CALL_PHONE" in perms)
+        assertTrue("READ_CONTACTS required for contact lookup", "READ_CONTACTS" in perms)
+        assertTrue("CAMERA required for visual capture", "CAMERA" in perms)
+        assertTrue("BLUETOOTH_CONNECT required for headset routing", "BLUETOOTH_CONNECT" in perms)
+
+        val notifService = services.firstOrNull { it.name.endsWith("SkydiveNotificationService") }
+        assertNotNull("SkydiveNotificationService must be registered for notification reading", notifService)
+        assertEquals(
+            android.Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE,
+            notifService!!.permission
+        )
+
+        val recogService = services.firstOrNull { it.name.endsWith("DeepxRecognitionService") }
+        assertNotNull("DeepxRecognitionService must be registered for default assistant selection", recogService)
+        assertTrue("DeepxRecognitionService must be exported for Android system binding", recogService!!.exported)
+
+        val visService = services.firstOrNull { it.name.endsWith("JarvisVoiceInteractionService") }
+        assertNotNull("JarvisVoiceInteractionService must be registered", visService)
+        assertEquals(android.Manifest.permission.BIND_VOICE_INTERACTION, visService!!.permission)
 
         if (BuildConfig.ENABLE_SCREEN_CONTROL) {
             assertTrue("SYSTEM_ALERT_WINDOW required for floating overlay", "SYSTEM_ALERT_WINDOW" in perms)

@@ -61,7 +61,7 @@ class JarvisLiveCompanionTest {
     @Test
     fun publicBuildsHaveNoRestrictedServicesOrPermissions() {
         if (BuildConfig.ENABLE_SCREEN_CONTROL) {
-            assertEquals("Deepx", context.getString(R.string.app_name))
+            assertEquals("Mousumi", context.getString(R.string.app_name))
             return
         }
         val info = context.packageManager.getPackageInfo(context.packageName,
@@ -72,7 +72,7 @@ class JarvisLiveCompanionTest {
         assertTrue(info.requestedPermissions.orEmpty().none { it.substringAfterLast('.') in blocked })
         assertTrue(info.services.orEmpty().none { it.name.substringAfterLast('.') in
             setOf("SkydiveAccessibilityService", "SkydiveNotificationService", "OverlayService") })
-        assertEquals("Deepx", context.getString(R.string.app_name))
+        assertEquals("Mousumi", context.getString(R.string.app_name))
     }
 
     @Test

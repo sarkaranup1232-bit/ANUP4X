@@ -55,13 +55,19 @@ object InstantIntentRouter {
         "হোয়াটসঅ্যাপ" to ("com.whatsapp" to "WhatsApp"),
         "টেলিগ্রাম" to ("org.telegram.messenger" to "Telegram"),
         "ক্রোম" to ("com.android.chrome" to "Chrome"),
-        "স্পটিফাই" to ("com.spotify.music" to "Spotify")
+        "স্পটিফাই" to ("com.spotify.music" to "Spotify"),
+        "মেসেঞ্জার" to ("com.facebook.orca" to "Messenger"),
+        "জিমেইল" to ("com.google.android.gm" to "Gmail"),
+        "gmail" to ("com.google.android.gm" to "Gmail"),
+        "গ্যালারি" to ("com.google.android.apps.photos" to "Photos"),
+        "ফটো" to ("com.google.android.apps.photos" to "Photos"),
+        "gallery" to ("com.google.android.apps.photos" to "Photos")
     )
 
     private val OPEN_VERBS = listOf(
         "open ", "launch ", "start ", "play music", "play song", "play songs",
         "kholo", "khol do", "khol dena", "chalu karo", "bajao", "lagao", "खोलो", "खोल दो", "बजाओ",
-        "খোলো", "খুলে দাও", "চালু করো", "ওপেন"
+        "খোলো", "খোল", "খুলে দাও", "চালু করো", "চালু কর", "ওপেন কর", "ওপেন করো", "ওপেন", "চালাও"
     )
 
     private val YOUTUBE_PLAY_PREFIXES = listOf(
@@ -71,7 +77,7 @@ object InstantIntentRouter {
     )
 
     private val NEGATION_OR_META_REGEX = Regex(
-        "(?i)\\b(don'?t|do\\s+not|never|should\\s+i|can\\s+i|how\\s+to|how\\s+do|why\\s+does|mat\\s+kholo|nahi\\s+kholna|nahi\\s+chahiye)\\b|मत\\s*खोलो|नहीं\\s*खोलना"
+        "(?i)\\b(don'?t|do\\s+not|never|should\\s+i|can\\s+i|how\\s+to|how\\s+do|why\\s+does|mat\\s+kholo|nahi\\s+kholna|nahi\\s+chahiye)\\b|मत\\s*खोलो|नहीं\\s*खोलना|খুলো\\s*না|খোলার\\s*দরকার\\s*নেই"
     )
 
     private val REEL_SCROLL_REGEX = Regex(
@@ -87,8 +93,8 @@ object InstantIntentRouter {
     private val QUERY_PUNCTUATION = Regex("[.?!।]+$")
     private val YOUTUBE_SUFFIX = Regex("(?i)\\bon\\s+youtube\\b")
     private val QUERY_VERBS = Regex("(?i)\\b(kholo|chalao|lagao|bajao|play|search)\\b")
-    private val APP_PREFIX = Regex("(?i)^(open|launch|start|kholo|khol do|chalu karo)\\s+")
-    private val APP_SUFFIX = Regex("(?i)\\s+(kholo|khol do|chalu karo)$")
+    private val APP_PREFIX = Regex("(?i)^(?:(?:please|amar\\s+jonno|doya\\s+kore|আমার\\s+জন্য|দয়া\\s+করে|দয়া\\s+করে)\\s+)*(?:open|launch|start|kholo|khol\\s+do|chalu\\s+karo|ওপেন\\s+কর(?:ো)?|খোল(?:ো)?|চালু\\s+কর(?:ো)?)\\s+")
+    private val APP_SUFFIX = Regex("(?i)\\s+(?:kholo|khol\\s+do|chalu\\s+karo|ওপেন\\s+কর(?:ো)?|খোল(?:ো)?|খুলে\\s+দাও|চালু\\s+কর(?:ো)?)$")
     private val NON_YOUTUBE_APPS = listOf(
         "instagram", "insta", "tiktok", "spotify", "whatsapp", "facebook", "telegram"
     )
@@ -271,14 +277,18 @@ object InstantIntentRouter {
         }
 
         val hasOpenIntent = OPEN_VERBS.any { lower.contains(it) } ||
-            lower == "youtube" || lower == "youtube shorts" || lower == "whatsapp" || lower == "chrome" ||
-            lower == "instagram" || lower == "instagram lite" || lower == "facebook" || lower == "fb" ||
-            lower == "messenger" || lower == "telegram" || lower == "spotify" ||
-            lower == "camera" || lower == "settings" || lower == "music"
+            lower in setOf(
+                "youtube", "youtube shorts", "whatsapp", "chrome",
+                "instagram", "instagram lite", "facebook", "fb",
+                "messenger", "telegram", "spotify", "camera", "settings", "music",
+                "ইউটিউব", "ফেসবুক", "হোয়াটসঅ্যাপ", "হোয়াটসঅ্যাপ", "ইনস্টাগ্রাম",
+                "মেসেঞ্জার", "টেলিগ্রাম", "ক্রোম", "জিমেইল", "ক্যামেরা", "সেটিংস"
+            )
         if (!hasOpenIntent) return null
 
         if (lower.contains("music") || lower.contains("gana") || lower.contains("gaana") ||
-            lower.contains("song") || lower.contains("songs") || lower.contains("संगीत") || lower.contains("गाना")
+            lower.contains("song") || lower.contains("songs") || lower.contains("संगीत") || lower.contains("गाना") ||
+            lower.contains("মিউজিক")
         ) {
             return if (lower.contains("youtube music")) {
                 InstantIntentMatch("app", "com.google.android.apps.youtube.music", "YouTube Music")
@@ -287,21 +297,21 @@ object InstantIntentRouter {
             }
         }
 
-        if (lower.contains("youtube") || lower.contains("यूट्यूब")) {
+        if (lower.contains("youtube") || lower.contains("यूट्यूब") || lower.contains("ইউটিউব")) {
             return when {
                 lower.contains("youtube music") ->
                     InstantIntentMatch("app", "com.google.android.apps.youtube.music", "YouTube Music")
-                lower.contains("short") || lower.contains("शॉर्ट") ->
+                lower.contains("short") || lower.contains("शॉर्ट") || lower.contains("শর্টস") ->
                     InstantIntentMatch("youtube_home", "vnd.youtube://shorts", "YouTube Shorts")
                 else ->
                     InstantIntentMatch("youtube_home", "vnd.youtube://", "YouTube")
             }
         }
 
-        if (lower.contains("camera") || lower.contains("कैमरा")) {
+        if (lower.contains("camera") || lower.contains("कैमरा") || lower.contains("ক্যামেরা")) {
             return InstantIntentMatch("camera", MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA, "Camera")
         }
-        if (lower.contains("settings") || lower.contains("सेटिंग")) {
+        if (lower.contains("settings") || lower.contains("सेटिंग") || lower.contains("সেটিংস") || lower.contains("সেটিং")) {
             return InstantIntentMatch("settings", Settings.ACTION_SETTINGS, "Settings")
         }
 

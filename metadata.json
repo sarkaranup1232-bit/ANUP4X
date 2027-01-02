@@ -1,6 +1,6 @@
 {
-  "name": "Deepx",
-  "description": "DeepX Jarvis Ultimate — Android AI voice companion, screen control assistant, local MCP bridge, and on-device LiteRT-LM intelligence.",
+  "name": "Mousumi",
+  "description": "Mousumi (by Anup H4X) — Android AI voice companion, dual Normal/GF 3D Neon Aurora experience, screen control assistant, and Gemini Live intelligence.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

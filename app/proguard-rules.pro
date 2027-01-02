@@ -41,6 +41,12 @@
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -dontwarn com.google.mlkit.**
 
+# Keep Default Digital Assistant services intact for Android RoleManager & corner-swipe binding
+-keep public class ai.skydive.agent.assistant.JarvisVoiceInteractionService { *; }
+-keep public class ai.skydive.agent.assistant.JarvisVoiceInteractionSessionService { *; }
+-keep public class ai.skydive.agent.assistant.JarvisVoiceInteractionSession { *; }
+-keep public class ai.skydive.agent.assistant.DeepxRecognitionService { *; }
+
 # Strip verbose & debug logs in release builds
 -assumenosideeffects class android.util.Log {
     public static int v(...);
